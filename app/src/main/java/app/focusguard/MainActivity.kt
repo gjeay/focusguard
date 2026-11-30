@@ -10,7 +10,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
+import app.focusguard.stats.StatsScreen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
 private sealed interface Screen {
     data object Home : Screen
+    data object Stats : Screen
     data object Setup : Screen
     /** ruleId 0 = new rule. */
     data class Editor(val ruleId: Long) : Screen
@@ -69,7 +79,26 @@ private fun AppRoot(setupVm: SetupViewModel = hiltViewModel()) {
     val allDone = steps.all { it.done }
     val current = if (!allDone) Screen.Setup else screen
 
-    Scaffold { padding ->
+    Scaffold(
+        bottomBar = {
+            if (current == Screen.Home || current == Screen.Stats) {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = current == Screen.Home,
+                        onClick = { screen = Screen.Home },
+                        icon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                        label = { Text(stringResource(R.string.nav_rules)) },
+                    )
+                    NavigationBarItem(
+                        selected = current == Screen.Stats,
+                        onClick = { screen = Screen.Stats },
+                        icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
+                        label = { Text(stringResource(R.string.nav_stats)) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
         val modifier = Modifier.padding(padding)
         when (current) {
             Screen.Setup -> {
@@ -94,6 +123,10 @@ private fun AppRoot(setupVm: SetupViewModel = hiltViewModel()) {
                 onDone = { screen = Screen.Home },
                 modifier = modifier,
             )
+            Screen.Stats -> {
+                BackHandler { screen = Screen.Home }
+                StatsScreen(modifier = modifier)
+            }
             Screen.Home -> HomeScreen(
                 onHealthCheck = { screen = Screen.Setup },
                 onNewRule = { screen = Screen.Editor(0) },

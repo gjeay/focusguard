@@ -88,6 +88,8 @@ M3 finished + M4 built 2026-11-30 (Room v3):
 - Limits: `DAILY_BUDGET`, `OPEN_LIMIT` (the open after the last allowed one is blocked), `SESSION_LIMIT` + cooldown (kept in prefs across restarts). Conditions combine with OR.
 - Counting: `rules/VisitCounter` (pure, tested) per rule (app + websites together) and per app/website per hour, saved every 30 s in `usage_slots` (kind rule/app/web), ready for the M5 dashboard. Screen off / locked is not counted; time on the block screen is not counted. Toast 1 minute before a budget or session ends.
 - The accessibility service is also a foreground service (`specialUse`) with a persistent notification.
+- Fixes after phone tests: presence read from PowerManager/KeyguardManager (not broadcasts), time in ms, 10 s open gap, foreground = focused TYPE_APPLICATION window (`flagRetrieveInteractiveWindows`; OxygenOS system windows send window events that made the counter pause). Live trackers on rule cards (`service/LiveUsage`).
+M5 built 2026-11-30 (Room v4): Stats tab (bottom bar Rules / Stats). Today / This week: screen time, opens, distracting/neutral/productive split, chart by hour or by day, top 5 with category picker. Pure logic in `stats/` (tested). Categories: user choice (table `categories`) > built-in list (`stats/Categories.kt`) > neutral; M6 adds AI classification for unknown items. Launchers and FocusGuard are left out.
 
 ## Conventions
 - Kotlin, MVVM, Hilt for dependency injection, Room, Coroutines/Flow.

@@ -15,6 +15,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -71,6 +72,8 @@ class FocusAccessibilityService : AccessibilityService() {
     private lateinit var cooldowns: CooldownStore
 
     private var currentPackage: String? = null
+    /** Package of the last window event, used when the window list is not available. */
+    private var lastEventPackage: String? = null
     /** Website open in the current browser, null outside browsers or when unknown. */
     private var currentHost: String? = null
     private var hostInAdultList = false
@@ -148,24 +151,44 @@ class FocusAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            tick()
+            return
+        }
         val pkg = event.packageName?.toString() ?: return
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                if (pkg in ignored) return
-                // Our own block screen also sends events: only FocusGuard's main screen means "FocusGuard is open".
-                if (pkg == packageName && event.className?.toString() != MainActivity::class.java.name) return
-                if (pkg != currentPackage) {
-                    currentPackage = pkg
-                    currentHost = null
-                    hostInAdultList = false
-                }
+                // Only a hint: system pop-ups also send these. tick() checks which window really has focus.
+                val ownOther = pkg == packageName && event.className?.toString() != MainActivity::class.java.name
+                if (pkg !in ignored && !ownOther) lastEventPackage = pkg
                 tick()
-                if (Browsers.isBrowser(pkg)) onBrowserChanged(pkg)
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 if (pkg == currentPackage && Browsers.isBrowser(pkg)) onBrowserChanged(pkg)
             }
         }
+    }
+
+    /**
+     * The app in front = the focused application window. Window events alone are not reliable:
+     * OxygenOS system windows send them too, which made the counter pause.
+     */
+    private fun foregroundPackage(): String? = try {
+        val appWindows = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val window = appWindows.firstOrNull { it.isFocused } ?: appWindows.firstOrNull { it.isActive }
+        window?.root?.packageName?.toString()
+    } catch (e: RuntimeException) {
+        null
+    }
+
+    /** Updates [currentPackage]; returns true when it changed. */
+    private fun refreshForeground(): Boolean {
+        val pkg = foregroundPackage() ?: lastEventPackage ?: return false
+        if (pkg in ignored || pkg == currentPackage) return false
+        currentPackage = pkg
+        currentHost = null
+        hostInAdultList = false
+        return true
     }
 
     /**
@@ -226,6 +249,12 @@ class FocusAccessibilityService : AccessibilityService() {
     /** Counts time, then shows or hides the block screen. Called on every change and on a timer. */
     private fun tick() {
         if (!usageLoaded) return
+        if (refreshForeground()) {
+            currentPackage?.takeIf { Browsers.isBrowser(it) }?.let { browser ->
+                // Read the address bar right after this tick (not inside it).
+                scope.launch { onBrowserChanged(browser) }
+            }
+        }
         val now = LocalDateTime.now()
         val pkg = currentPackage.takeIf { userPresent() }
         val host = currentHost.takeIf { pkg != null }

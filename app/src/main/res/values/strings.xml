@@ -85,6 +85,24 @@
     <string name="dns_title">Extra protection (optional)</string>
     <string name="dns_help">For adult content you can also filter at network level, in every app and browser, even if FocusGuard is off:\n1. Create a free NextDNS profile on nextdns.io and turn on its adult-content filter (Parental Control → Categories → Porn).\n2. Open settings → Connection &amp; sharing → Private DNS → “Private DNS provider hostname”.\n3. Enter the address NextDNS gives you (like abc123.dns.nextdns.io).</string>
     <string name="dns_open">Open network settings</string>
+
+    <string name="nav_rules">Rules</string>
+    <string name="nav_stats">Stats</string>
+    <string name="stats_title">Your screen time</string>
+    <string name="stats_today">Today</string>
+    <string name="stats_week">This week</string>
+    <string name="stats_screen_time">Screen time</string>
+    <string name="stats_opens">%1$d opens</string>
+    <string name="stats_by_day">By day</string>
+    <string name="stats_by_hour">By hour</string>
+    <string name="stats_top">Top 5</string>
+    <string name="stats_empty">Nothing counted yet for this period.</string>
+    <string name="stats_item_line">%1$s · %2$d opens</string>
+    <string name="stats_category_help">Tap a category to change it. Your choice is kept.</string>
+    <string name="stats_footer">Counted on this phone only, while the screen is on and unlocked. Home screen and FocusGuard are not counted. Updates every 30 seconds.</string>
+    <string name="cat_distracting">Distracting</string>
+    <string name="cat_neutral">Neutral</string>
+    <string name="cat_productive">Productive</string>
     <string name="time_from">From %1$s</string>
     <string name="time_to">To %1$s</string>
     <string name="ends_next_day">Ends the next day.</string>

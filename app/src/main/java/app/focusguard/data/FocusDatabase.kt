@@ -14,14 +14,22 @@ import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
 @Database(
-    entities = [RuleEntity::class, UsageSlotEntity::class, BlockedDomain::class],
-    version = 3,
+    entities = [RuleEntity::class, UsageSlotEntity::class, BlockedDomain::class, CategoryEntity::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class FocusDatabase : RoomDatabase() {
     abstract fun ruleDao(): RuleDao
     abstract fun usageDao(): UsageDao
     abstract fun blocklistDao(): BlocklistDao
+    abstract fun categoryDao(): CategoryDao
+}
+
+/** v4 (M5): the user's categories (distracting / neutral / productive). */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS categories (item TEXT NOT NULL, category TEXT NOT NULL, PRIMARY KEY(item))")
+    }
 }
 
 /** v2 (M3): websites in rules. Keeps the rules already on the phone. */
@@ -53,7 +61,7 @@ object DatabaseModule {
     @Singleton
     fun database(@ApplicationContext context: Context): FocusDatabase =
         Room.databaseBuilder(context, FocusDatabase::class.java, "focusguard.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     @Provides
@@ -61,4 +69,7 @@ object DatabaseModule {
 
     @Provides
     fun usageDao(db: FocusDatabase): UsageDao = db.usageDao()
+
+    @Provides
+    fun categoryDao(db: FocusDatabase): CategoryDao = db.categoryDao()
 }

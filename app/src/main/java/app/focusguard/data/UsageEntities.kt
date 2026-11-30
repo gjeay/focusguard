@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Foreground time and opens for one hour of one day.
@@ -30,6 +31,23 @@ interface UsageDao {
 
     @Query("SELECT * FROM usage_slots WHERE day = :day")
     suspend fun forDay(day: String): List<UsageSlotEntity>
+
+    /** Apps and websites (not rules) between two ISO dates, live: updates when the service saves. */
+    @Query("SELECT * FROM usage_slots WHERE kind != 'rule' AND day >= :from AND day <= :to")
+    fun observeItems(from: String, to: String): Flow<List<UsageSlotEntity>>
+}
+
+/** The user's own category for an app ("app:<package>") or website ("web:<domain>"). Database v4. */
+@Entity(tableName = "categories")
+data class CategoryEntity(@PrimaryKey val item: String, val category: String)
+
+@Dao
+interface CategoryDao {
+    @Query("SELECT * FROM categories")
+    fun observeAll(): Flow<List<CategoryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun save(category: CategoryEntity)
 }
 
 /** One domain of the adult-content blocklist. */

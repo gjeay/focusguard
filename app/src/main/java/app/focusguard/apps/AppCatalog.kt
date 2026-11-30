@@ -2,6 +2,7 @@ package app.focusguard.apps
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
@@ -21,9 +22,33 @@ class AppCatalog @Inject constructor(@ApplicationContext private val context: Co
     private val mutex = Mutex()
     private var cache: List<AppInfo>? = null
 
+    private val infoCache = HashMap<String, AppInfo?>()
+
     suspend fun launchableApps(): List<AppInfo> = mutex.withLock {
         cache ?: load().also { cache = it }
     }
+
+    /** Name and icon of any installed app, or null if it is not installed any more. */
+    suspend fun appInfo(packageName: String): AppInfo? = withContext(Dispatchers.IO) {
+        synchronized(infoCache) { if (infoCache.containsKey(packageName)) return@withContext infoCache[packageName] }
+        val pm = context.packageManager
+        val info = try {
+            val ai = pm.getApplicationInfo(packageName, 0)
+            AppInfo(packageName, pm.getApplicationLabel(ai).toString(), pm.getApplicationIcon(ai).toBitmap(96, 96).asImageBitmap())
+        } catch (e: PackageManager.NameNotFoundException) {
+            null
+        }
+        synchronized(infoCache) { infoCache[packageName] = info }
+        info
+    }
+
+    /** Home screen apps (launchers): not counted as screen time in the stats. */
+    fun homePackages(): Set<String> {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return context.packageManager.queryIntentActivities(home, 0).map { it.activityInfo.packageName }.toSet()
+    }
+
+    val ownPackage: String get() = context.packageName
 
     private suspend fun load(): List<AppInfo> = withContext(Dispatchers.IO) {
         val pm = context.packageManager

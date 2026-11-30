@@ -1,0 +1,52 @@
+package app.focusguard.stats
+
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class StatsTest {
+
+    private val monday = LocalDate.of(2026, 11, 30)
+
+    @Test
+    fun `defaults, subdomains and user choice`() {
+        assertEquals(Category.DISTRACTING, Categories.of("app:com.instagram.android", emptyMap()))
+        assertEquals(Category.PRODUCTIVE, Categories.of("app:com.google.android.gm", emptyMap()))
+        assertEquals(Category.NEUTRAL, Categories.of("app:com.unknown.app", emptyMap()))
+        assertEquals(Category.DISTRACTING, Categories.of("web:m.youtube.com", emptyMap()))
+        val mine = mapOf("app:com.google.android.youtube" to Category.PRODUCTIVE, "web:youtube.com" to Category.NEUTRAL)
+        assertEquals(Category.PRODUCTIVE, Categories.of("app:com.google.android.youtube", mine))
+        assertEquals(Category.NEUTRAL, Categories.of("web:m.youtube.com", mine))
+    }
+
+    @Test
+    fun `totals, ranking, split, days and hours`() {
+        val rows = listOf(
+            UsageRow("app:insta", monday, 9, 600, 3),
+            UsageRow("app:insta", monday.plusDays(1), 22, 300, 1),
+            UsageRow("app:mail", monday, 9, 120, 2),
+            UsageRow("web:news.example", monday, 10, 60, 1),
+            UsageRow("app:launcher", monday, 9, 999, 9),
+            UsageRow("app:old", monday.minusDays(1), 9, 500, 1),
+        )
+        val categories = mapOf("app:insta" to Category.DISTRACTING, "app:mail" to Category.PRODUCTIVE)
+        val s = StatsCalculator.compute(
+            rows,
+            from = monday,
+            to = monday.plusDays(6),
+            categoryOf = { categories[it] ?: Category.NEUTRAL },
+            exclude = setOf("app:launcher"),
+        )
+        assertEquals(1080L, s.totalSeconds)
+        assertEquals(7, s.totalOpens)
+        assertEquals(listOf("app:insta", "app:mail", "web:news.example"), s.items.map { it.key })
+        assertEquals(900L, s.byCategory[Category.DISTRACTING])
+        assertEquals(120L, s.byCategory[Category.PRODUCTIVE])
+        assertEquals(60L, s.byCategory[Category.NEUTRAL])
+        assertEquals(7, s.byDay.size)
+        assertEquals(780L, s.byDay[0].second)
+        assertEquals(300L, s.byDay[1].second)
+        assertEquals(720L, s.byHour[9])
+        assertEquals(300L, s.byHour[22])
+    }
+}
