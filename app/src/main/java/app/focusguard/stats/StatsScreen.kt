@@ -135,12 +135,18 @@ fun StatsScreen(modifier: Modifier = Modifier, vm: StatsViewModel = hiltViewMode
     }
 }
 
-@Composable
+/**
+ * Fixed colours, the same in the split bar, the stacked columns and the list (they do not follow
+ * the phone's theme). Neutral is violet so it does not blend with grey backgrounds and app icons.
+ */
 private fun categoryColor(category: Category): Color = when (category) {
-    Category.DISTRACTING -> MaterialTheme.colorScheme.error
-    Category.NEUTRAL -> MaterialTheme.colorScheme.outline
-    Category.PRODUCTIVE -> MaterialTheme.colorScheme.primary
+    Category.DISTRACTING -> Color(0xFFF57C00) // orange
+    Category.NEUTRAL -> Color(0xFF9575CD) // violet
+    Category.PRODUCTIVE -> Color(0xFF1E88E5) // blue
 }
+
+/** Bottom to top in the stacked columns. */
+private val STACK_ORDER = listOf(Category.PRODUCTIVE, Category.NEUTRAL, Category.DISTRACTING)
 
 @Composable
 private fun categoryName(category: Category): String = stringResource(
@@ -265,7 +271,7 @@ private fun CategorySplit(s: StatsSummary) {
 private fun ChartCard(ui: StatsUi) {
     val byDay = ui.period != Period.TODAY
     val values = if (byDay) ui.summary.byDay.map { it.second } else ui.summary.byHour
-    val barColor = MaterialTheme.colorScheme.primary
+    val stacks = if (byDay) ui.summary.byDayCategory else ui.summary.byHourCategory
     val baseColor = MaterialTheme.colorScheme.surfaceVariant
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -276,10 +282,19 @@ private fun ChartCard(ui: StatsUi) {
             Canvas(Modifier.fillMaxWidth().height(120.dp)) {
                 val max = (values.maxOrNull() ?: 0L).coerceAtLeast(1L).toFloat()
                 val slot = size.width / values.size.coerceAtLeast(1)
-                values.forEachIndexed { i, v ->
-                    val h = size.height * v / max
-                    drawRect(baseColor, Offset(i * slot + slot * 0.15f, size.height - 2f), Size(slot * 0.7f, 2f))
-                    if (v > 0) drawRect(barColor, Offset(i * slot + slot * 0.15f, size.height - h), Size(slot * 0.7f, h))
+                values.forEachIndexed { i, _ ->
+                    val x = i * slot + slot * 0.15f
+                    drawRect(baseColor, Offset(x, size.height - 2f), Size(slot * 0.7f, 2f))
+                    // Stacked column: productive at the bottom, then neutral, then distracting.
+                    var top = size.height
+                    val parts = stacks.getOrNull(i).orEmpty()
+                    for (c in STACK_ORDER) {
+                        val part = parts[c] ?: 0L
+                        if (part <= 0) continue
+                        val h = size.height * part / max
+                        top -= h
+                        drawRect(categoryColor(c), Offset(x, top), Size(slot * 0.7f, h))
+                    }
                 }
             }
             when (ui.period) {
@@ -301,6 +316,15 @@ private fun ChartCard(ui: StatsUi) {
                 Period.TODAY -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     listOf("0h", "6h", "12h", "18h", "24h").forEach {
                         Text(it, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 4.dp)) {
+                STACK_ORDER.reversed().forEach { c ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(categoryColor(c)))
+                        Spacer(Modifier.width(6.dp))
+                        Text(categoryName(c), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

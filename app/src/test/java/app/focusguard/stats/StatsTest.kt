@@ -73,5 +73,11 @@ class StatsTest {
         assertEquals(300L, s.byDay[1].second)
         assertEquals(720L, s.byHour[9])
         assertEquals(300L, s.byHour[22])
+        // Stacked columns: Monday = 600 distracting + 120 productive + 60 neutral.
+        assertEquals(600L, s.byDayCategory[0][Category.DISTRACTING])
+        assertEquals(120L, s.byDayCategory[0][Category.PRODUCTIVE])
+        assertEquals(60L, s.byDayCategory[0][Category.NEUTRAL])
+        assertEquals(600L, s.byHourCategory[9][Category.DISTRACTING])
+        assertEquals(120L, s.byHourCategory[9][Category.PRODUCTIVE])
     }
 }
