@@ -4,8 +4,8 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 /**
- * One rule = one target group + one condition (ALWAYS or SCHEDULE) for now.
- * Budgets and open limits (M4) will add columns.
+ * One rule = one target group (apps + websites + optional adult list) + its conditions.
+ * kind "ALWAYS" = always blocked; otherwise the enabled limits below apply (0 = off).
  */
 @Entity(tableName = "rules")
 data class RuleEntity(
@@ -13,13 +13,20 @@ data class RuleEntity(
     val name: String,
     /** Package names, comma-separated. */
     val packages: String,
-    /** Website domains (subdomains included), comma-separated. Added in database version 2. */
+    /** Website domains (subdomains included), comma-separated. Database v2. */
     val domains: String = "",
-    /** "ALWAYS" or "SCHEDULE". */
+    /** Also every site of the adult-content blocklist. Database v3. */
+    val adultList: Boolean = false,
+    /** "ALWAYS", or "LIMITS" (v1–v2 rules used "SCHEDULE"). */
     val kind: String,
+    val scheduleOn: Boolean = false,
     /** Bit 0 = Monday ... bit 6 = Sunday. */
     val days: Int,
     val startMinute: Int,
     val endMinute: Int,
+    val budgetMinutes: Int = 0,
+    val openLimit: Int = 0,
+    val sessionMinutes: Int = 0,
+    val cooldownMinutes: Int = 0,
     val enabled: Boolean = true,
 )

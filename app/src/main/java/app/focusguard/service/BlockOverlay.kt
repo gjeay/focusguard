@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.focusguard.R
 import app.focusguard.rules.Block
+import app.focusguard.ui.describeReason
 import app.focusguard.ui.describeUntil
 import java.time.LocalDateTime
 
@@ -50,8 +51,11 @@ class BlockOverlay(
             appName,
         )
         ruleName?.text = block.rule.name
-        val until = describeUntil(service, block.until, now)
-        detail?.text = block.website?.let { "$it · $until" } ?: until
+        detail?.text = listOfNotNull(
+            block.website,
+            describeReason(service, block.reason),
+            describeUntil(service, block.until, now),
+        ).joinToString("\n")
         backButton?.visibility = if (showingWebsite) View.VISIBLE else View.GONE
     }
 

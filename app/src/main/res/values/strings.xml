@@ -28,7 +28,7 @@
 
     <string name="health_check">Health check</string>
     <string name="home_empty_title">No rules yet</string>
-    <string name="home_empty_body">Tap New rule to block an app, all the time or on a schedule.</string>
+    <string name="home_empty_body">Tap New rule to block an app or a website, all the time or with limits (minutes per day, opens, sessions, hours).</string>
     <string name="new_rule">New rule</string>
     <string name="edit_rule">Edit rule</string>
     <string name="rule_one_app">1 app</string>
@@ -45,7 +45,41 @@
     <string name="done_count">Done (%1$d)</string>
     <string name="section_when">When is it blocked?</string>
     <string name="when_always">Always</string>
-    <string name="when_schedule">On a schedule</string>
+    <string name="when_limits">With limits</string>
+    <string name="limit_budget">Daily time limit</string>
+    <string name="limit_opens">Max opens per day</string>
+    <string name="limit_session">Session limit</string>
+    <string name="limit_schedule">Blocked hours</string>
+    <string name="unit_min_per_day">min per day</string>
+    <string name="unit_opens_per_day">opens per day</string>
+    <string name="unit_min_per_session">min per session</string>
+    <string name="unit_min_pause">min pause after</string>
+    <string name="limits_help">Blocked as soon as one limit is reached. Time in the app and on its websites counts together. Limits reset at midnight.</string>
+    <string name="cond_budget">%1$d min a day</string>
+    <string name="cond_opens">%1$d opens a day</string>
+    <string name="cond_session">%1$d min sessions, %2$d min pause</string>
+    <string name="reason_schedule">Blocked hours: %1$s</string>
+    <string name="reason_budget">Daily limit of %1$d min reached</string>
+    <string name="reason_opens">All %1$d opens used today</string>
+    <string name="reason_session">%1$d min session reached, time for a break</string>
+    <string name="warning_one_minute">1 minute left on %1$s</string>
+
+    <string name="adult_list_title">Adult websites list</string>
+    <string name="adult_list_short">adult list</string>
+    <string name="adult_list_download">Download the list</string>
+    <string name="adult_list_update">Update now</string>
+    <string name="adult_list_downloading">Downloading the list…</string>
+    <string name="adult_list_failed">Download failed. Check the internet connection and try again.</string>
+    <string name="adult_list_empty">Public list of about 77,000 adult sites, kept on the phone.</string>
+    <string name="adult_list_status">%1$s sites · updated %2$s · refreshed every week</string>
+
+    <string name="notif_channel">Blocking status</string>
+    <string name="notif_title">FocusGuard is on</string>
+    <string name="notif_text">Your rules and limits are active.</string>
+
+    <string name="dns_title">Extra protection (optional)</string>
+    <string name="dns_help">For adult content you can also filter at network level, in every app and browser, even if FocusGuard is off:\n1. Create a free NextDNS profile on nextdns.io and turn on its adult-content filter (Parental Control → Categories → Porn).\n2. Open settings → Connection &amp; sharing → Private DNS → “Private DNS provider hostname”.\n3. Enter the address NextDNS gives you (like abc123.dns.nextdns.io).</string>
+    <string name="dns_open">Open network settings</string>
     <string name="time_from">From %1$s</string>
     <string name="time_to">To %1$s</string>
     <string name="ends_next_day">Ends the next day.</string>

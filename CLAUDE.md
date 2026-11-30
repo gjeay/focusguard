@@ -82,7 +82,12 @@ Include a "Health check" screen that shows which permissions are missing.
 6. **M6**: Backend upload, AI classification, weekly/monthly reviews.
 
 Status: M1 done and installed on the OnePlus (2026-11-30). M2 built 2026-11-30: rules in Room (one target group of apps + `ALWAYS` or `SCHEDULE`), pure rule engine with unit tests (`app/src/test`), block overlay from the accessibility service (re-checks every 30 s for schedules). The foreground service with persistent notification is deferred to M4 (needed for reliable time counting).
-M3 built 2026-11-30: websites in target groups (Room v2 migration adds `domains`), address-bar IDs per browser in `web/Browsers.kt`, picking a known app adds its site (`web/KnownSites.kt`), block screen "App/Website blocked by FocusGuard" + rule name, "Go back" for websites. Not done yet: importing a public adult-content blocklist (and the Private DNS / NextDNS setting text).
+M3 built 2026-11-30: websites in target groups (Room v2 migration adds `domains`), address-bar IDs per browser in `web/Browsers.kt`, picking a known app adds its site (`web/KnownSites.kt`), block screen "App/Website blocked by FocusGuard" + rule name, "Go back" for websites. Address bar read right away (150 ms throttle + trailing read) for faster blocking.
+M3 finished + M4 built 2026-11-30 (Room v3):
+- Adult list: StevenBlack `alternates/porn-only/hosts` (~77k domains), downloaded on first use, stored in table `blocklist`, refreshed weekly by the service; a rule opts in with `adultList`. Private DNS / NextDNS tip is an optional card at the bottom of the setup screen.
+- Limits: `DAILY_BUDGET`, `OPEN_LIMIT` (the open after the last allowed one is blocked), `SESSION_LIMIT` + cooldown (kept in prefs across restarts). Conditions combine with OR.
+- Counting: `rules/VisitCounter` (pure, tested) per rule (app + websites together) and per app/website per hour, saved every 30 s in `usage_slots` (kind rule/app/web), ready for the M5 dashboard. Screen off / locked is not counted; time on the block screen is not counted. Toast 1 minute before a budget or session ends.
+- The accessibility service is also a foreground service (`specialUse`) with a persistent notification.
 
 ## Conventions
 - Kotlin, MVVM, Hilt for dependency injection, Room, Coroutines/Flow.

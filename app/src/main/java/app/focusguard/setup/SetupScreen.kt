@@ -35,6 +35,7 @@ fun SetupScreen(
     onOpen: (StepId) -> Unit,
     onConfirm: (StepId, Boolean) -> Unit,
     onContinue: () -> Unit,
+    onOpenNetworkSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val doneCount = steps.count { it.done }
@@ -60,6 +61,16 @@ fun SetupScreen(
             item {
                 Button(onClick = onContinue, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.setup_continue))
+                }
+            }
+        }
+        item {
+            // Optional, not counted in the steps: network-level filter that works even if FocusGuard is off.
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.dns_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.dns_help), style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = onOpenNetworkSettings) { Text(stringResource(R.string.dns_open)) }
                 }
             }
         }

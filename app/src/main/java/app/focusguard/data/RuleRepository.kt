@@ -25,15 +25,21 @@ class RuleRepository @Inject constructor(private val dao: RuleDao) {
 }
 
 private const val KIND_ALWAYS = "ALWAYS"
-private const val KIND_SCHEDULE = "SCHEDULE"
+private const val KIND_LIMITS = "LIMITS"
 
 internal fun RuleEntity.toRule(): Rule {
-    val condition = if (kind == KIND_SCHEDULE) {
-        Condition.Schedule(daysFromMask(days), minuteToTime(startMinute), minuteToTime(endMinute))
+    val conditions = if (kind == KIND_ALWAYS) {
+        listOf(Condition.Always)
     } else {
-        Condition.Always
+        buildList {
+            if (scheduleOn) add(Condition.Schedule(daysFromMask(days), minuteToTime(startMinute), minuteToTime(endMinute)))
+            if (budgetMinutes > 0) add(Condition.DailyBudget(budgetMinutes))
+            if (openLimit > 0) add(Condition.OpenLimit(openLimit))
+            if (sessionMinutes > 0) add(Condition.SessionLimit(sessionMinutes, cooldownMinutes))
+        }
     }
-    return Rule(id, TargetGroup(name, splitList(packages), splitList(domains)), listOf(condition), enabled)
+    val group = TargetGroup(name, splitList(packages), splitList(domains), adultList)
+    return Rule(id, group, conditions, enabled)
 }
 
 private fun splitList(value: String): Set<String> =
@@ -41,15 +47,24 @@ private fun splitList(value: String): Set<String> =
 
 internal fun Rule.toEntity(): RuleEntity {
     val schedule = conditions.filterIsInstance<Condition.Schedule>().firstOrNull()
+    val budget = conditions.filterIsInstance<Condition.DailyBudget>().firstOrNull()
+    val opens = conditions.filterIsInstance<Condition.OpenLimit>().firstOrNull()
+    val session = conditions.filterIsInstance<Condition.SessionLimit>().firstOrNull()
     return RuleEntity(
         id = id,
         name = name,
         packages = group.packages.sorted().joinToString(","),
         domains = group.domains.sorted().joinToString(","),
-        kind = if (schedule != null) KIND_SCHEDULE else KIND_ALWAYS,
+        adultList = group.adultList,
+        kind = if (conditions.any { it is Condition.Always }) KIND_ALWAYS else KIND_LIMITS,
+        scheduleOn = schedule != null,
         days = schedule?.let { maskFromDays(it.days) } ?: 0,
         startMinute = schedule?.start?.let { it.hour * 60 + it.minute } ?: 0,
         endMinute = schedule?.end?.let { it.hour * 60 + it.minute } ?: 0,
+        budgetMinutes = budget?.minutes ?: 0,
+        openLimit = opens?.maxOpens ?: 0,
+        sessionMinutes = session?.maxMinutes ?: 0,
+        cooldownMinutes = session?.cooldownMinutes ?: 0,
         enabled = enabled,
     )
 }

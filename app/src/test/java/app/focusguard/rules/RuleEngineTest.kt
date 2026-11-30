@@ -98,6 +98,57 @@ class RuleEngineTest {
     }
 
     @Test
+    fun `adult list blocks listed sites only for rules that use it`() {
+        val chrome = "com.android.chrome"
+        val adult = Rule(1, TargetGroup("Adult", emptySet(), adultList = true), listOf(Condition.Always))
+        val other = Rule(2, TargetGroup("Other", emptySet()), listOf(Condition.Always))
+        assertTrue(RuleEngine.blockFor(chrome, "listed.example", at(monday, 10), listOf(adult), inAdultList = true)!!.forever)
+        assertNull(RuleEngine.blockFor(chrome, "fine.example", at(monday, 10), listOf(adult), inAdultList = false))
+        assertNull(RuleEngine.blockFor(chrome, "listed.example", at(monday, 10), listOf(other), inAdultList = true))
+    }
+
+    @Test
+    fun `daily budget blocks until midnight once used up`() {
+        val rules = listOf(rule(Condition.DailyBudget(5)))
+        assertNull(RuleEngine.blockFor(insta, null, at(monday, 10), rules) { RuleUsage(secondsToday = 299) })
+        val block = RuleEngine.blockFor(insta, null, at(monday, 10), rules) { RuleUsage(secondsToday = 300) }
+        assertEquals(tuesday.atStartOfDay(), block?.until)
+        assertEquals(Condition.DailyBudget(5), block?.reason)
+    }
+
+    @Test
+    fun `open limit blocks the open after the last allowed one`() {
+        val rules = listOf(rule(Condition.OpenLimit(3)))
+        assertNull(RuleEngine.blockFor(insta, null, at(monday, 10), rules) { RuleUsage(opensToday = 3) })
+        assertEquals(
+            tuesday.atStartOfDay(),
+            RuleEngine.blockFor(insta, null, at(monday, 10), rules) { RuleUsage(opensToday = 4) }?.until,
+        )
+    }
+
+    @Test
+    fun `session limit starts a cooldown`() {
+        val rules = listOf(rule(Condition.SessionLimit(10, 30)))
+        val now = at(monday, 10)
+        assertNull(RuleEngine.blockFor(insta, null, now, rules) { RuleUsage(sessionSeconds = 599, inSession = true) })
+        assertEquals(
+            now.plusMinutes(30),
+            RuleEngine.blockFor(insta, null, now, rules) { RuleUsage(sessionSeconds = 600, inSession = true) }?.until,
+        )
+        val cooldown = now.plusMinutes(20)
+        assertEquals(cooldown, RuleEngine.blockFor(insta, null, now, rules) { RuleUsage(cooldownUntil = cooldown) }?.until)
+        assertNull(RuleEngine.blockFor(insta, null, cooldown, rules) { RuleUsage(cooldownUntil = cooldown) })
+    }
+
+    @Test
+    fun `seconds left takes the closest time limit`() {
+        val r = rule(Condition.DailyBudget(5), Condition.SessionLimit(10, 30))
+        assertEquals(60L, RuleEngine.secondsLeft(r, RuleUsage(secondsToday = 240, sessionSeconds = 100, inSession = true)))
+        assertEquals(30L, RuleEngine.secondsLeft(r, RuleUsage(secondsToday = 0, sessionSeconds = 570, inSession = true)))
+        assertNull(RuleEngine.secondsLeft(rule(Condition.Always), RuleUsage()))
+    }
+
+    @Test
     fun `strongest block wins`() {
         val night = rule(schedule(everyDay, 22, 7), id = 1)
         val late = rule(schedule(everyDay, 20, 23), id = 2)

@@ -35,6 +35,23 @@ class DomainsTest {
     }
 
     @Test
+    fun `parents go up to the registrable part`() {
+        assertEquals(listOf("a.b.example.com", "b.example.com", "example.com"), Domains.parents("a.b.example.com"))
+        assertEquals(listOf("example.com"), Domains.parents("example.com"))
+    }
+
+    @Test
+    fun `parses hosts and plain blocklist lines`() {
+        assertEquals("example.com", Domains.parseBlocklistLine("0.0.0.0 example.com"))
+        assertEquals("example.com", Domains.parseBlocklistLine("127.0.0.1\twww.example.com # tracker"))
+        assertEquals("example.com", Domains.parseBlocklistLine("example.com"))
+        assertNull(Domains.parseBlocklistLine("# comment"))
+        assertNull(Domains.parseBlocklistLine(""))
+        assertNull(Domains.parseBlocklistLine("0.0.0.0 0.0.0.0"))
+        assertNull(Domains.parseBlocklistLine("127.0.0.1 localhost"))
+    }
+
+    @Test
     fun `a domain covers its subdomains only`() {
         assertTrue(Domains.matches("instagram.com", "instagram.com"))
         assertTrue(Domains.matches("m.instagram.com", "instagram.com"))

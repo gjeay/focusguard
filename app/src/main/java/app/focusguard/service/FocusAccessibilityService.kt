@@ -1,47 +1,111 @@
 package app.focusguard.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import app.focusguard.MainActivity
+import app.focusguard.R
+import app.focusguard.data.BlocklistRepository
 import app.focusguard.data.RuleRepository
+import app.focusguard.data.UsageRepository
+import app.focusguard.data.UsageSlotEntity
+import app.focusguard.rules.Condition
 import app.focusguard.rules.Rule
 import app.focusguard.rules.RuleEngine
+import app.focusguard.rules.RuleUsage
+import app.focusguard.rules.Slot
+import app.focusguard.rules.Totals
+import app.focusguard.rules.VisitCounter
 import app.focusguard.web.Browsers
 import app.focusguard.web.Domains
 import dagger.hilt.android.AndroidEntryPoint
+import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalDateTime
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Sees which app is in front (and, in browsers, which website) and shows the block screen
- * when a rule applies. Runs fully on the phone, offline. Only the app name and the website
- * host are read: never page content.
+ * Sees which app is in front (and, in browsers, which website), counts usage time, and shows the
+ * block screen when a rule applies. Runs fully on the phone, offline. Only the app name and the
+ * website host are read: never page content.
  */
 @AndroidEntryPoint
 class FocusAccessibilityService : AccessibilityService() {
 
     @Inject lateinit var repository: RuleRepository
+    @Inject lateinit var usageRepository: UsageRepository
+    @Inject lateinit var blocklist: BlocklistRepository
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var rules: List<Rule> = emptyList()
+    private var ignored: Set<String> = emptySet()
+    private var overlay: BlockOverlay? = null
+    private lateinit var cooldowns: CooldownStore
+
     private var currentPackage: String? = null
     /** Website open in the current browser, null outside browsers or when unknown. */
     private var currentHost: String? = null
-    private var urlJob: Job? = null
-    private var ignored: Set<String> = emptySet()
-    private var overlay: BlockOverlay? = null
+    private var hostInAdultList = false
+    /** False while the screen is off or locked: nothing is counted then. */
+    private var userPresent = true
+
+    /** Time per rule (app + its websites together): budgets, opens, sessions. */
+    private val ruleTime = VisitCounter<Long>()
+    /** Time per app ("app:<package>") or website ("web:<domain>"): analytics. */
+    private val itemTime = VisitCounter<String>()
+    private var usageLoaded = false
+    /** Rules blocking what is in front: time on the block screen is not counted. */
+    private var blockedRuleIds: Set<Long> = emptySet()
+    private val lastWarning = HashMap<Long, LocalDateTime>()
+
+    private var lastUrlRead = 0L
+    private var trailingUrlRead: Job? = null
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    userPresent = false
+                    tick()
+                    scope.launch { flushUsage() }
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    userPresent = true
+                    tick()
+                }
+            }
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         ignored = ignoredPackages()
+        cooldowns = CooldownStore(this)
         overlay = BlockOverlay(
             service = this,
             // The overlay is not focusable, so "back" goes to the browser and leaves the page.
@@ -53,19 +117,35 @@ class FocusAccessibilityService : AccessibilityService() {
                 overlay?.hide()
             },
         )
+        startStatusNotification()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+
         scope.launch {
+            loadTodayUsage()
+            usageLoaded = true
             repository.observeRules().collect {
                 rules = it
-                check()
+                tick()
             }
         }
-        // A schedule can start (or end) while the app stays open: re-check regularly.
+        // Counting and schedules: every few seconds while the phone is in use, rarely otherwise.
         scope.launch {
             while (isActive) {
-                delay(CHECK_EVERY_MS)
-                check()
+                delay(if (userPresent) TICK_IN_USE_MS else TICK_IDLE_MS)
+                tick()
             }
         }
+        scope.launch {
+            while (isActive) {
+                delay(FLUSH_EVERY_MS)
+                flushUsage()
+            }
+        }
+        scope.launch { blocklist.refreshIfStale() }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -77,30 +157,52 @@ class FocusAccessibilityService : AccessibilityService() {
                 if (pkg != currentPackage) {
                     currentPackage = pkg
                     currentHost = null
+                    hostInAdultList = false
                 }
-                check()
-                if (Browsers.isBrowser(pkg)) readUrlSoon(pkg)
+                tick()
+                if (Browsers.isBrowser(pkg)) onBrowserChanged(pkg)
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                if (pkg == currentPackage && Browsers.isBrowser(pkg)) readUrlSoon(pkg)
+                if (pkg == currentPackage && Browsers.isBrowser(pkg)) onBrowserChanged(pkg)
             }
         }
     }
 
-    /** Content events come in bursts: read the address bar at most once per [URL_READ_DELAY_MS]. */
-    private fun readUrlSoon(pkg: String) {
-        if (urlJob?.isActive == true) return
-        urlJob = scope.launch {
-            delay(URL_READ_DELAY_MS)
-            if (pkg != currentPackage) return@launch
-            when (val bar = readAddressBar(pkg)) {
-                // A non-address text (new tab hint, search page) means no website: clear it.
-                is AddressBar.Shown -> currentHost = Domains.hostOf(bar.text)
-                // Typing in the bar, or bar hidden while scrolling / in full screen: keep the last site.
-                AddressBar.Editing, AddressBar.NotFound -> Unit
+    /**
+     * Content events come in bursts. Read the address bar right away (at most every
+     * [URL_MIN_GAP_MS]) and once more at the end of the burst, so the final address is never missed.
+     */
+    private fun onBrowserChanged(pkg: String) {
+        if (SystemClock.uptimeMillis() - lastUrlRead >= URL_MIN_GAP_MS) readUrlNow(pkg)
+        if (trailingUrlRead?.isActive != true) {
+            trailingUrlRead = scope.launch {
+                delay(URL_MIN_GAP_MS)
+                if (pkg == currentPackage) readUrlNow(pkg)
             }
-            check()
         }
+    }
+
+    private fun readUrlNow(pkg: String) {
+        lastUrlRead = SystemClock.uptimeMillis()
+        val host = when (val bar = readAddressBar(pkg)) {
+            // A non-address text (new tab hint, search page) means no website.
+            is AddressBar.Shown -> Domains.hostOf(bar.text)
+            // Typing in the bar, or bar hidden while scrolling / in full screen: keep the last site.
+            AddressBar.Editing, AddressBar.NotFound -> return
+        }
+        if (host == currentHost) return
+        currentHost = host
+        hostInAdultList = false
+        if (host != null && rules.any { it.enabled && it.group.adultList }) {
+            scope.launch {
+                val listed = blocklist.contains(host)
+                if (currentHost == host && listed) {
+                    hostInAdultList = true
+                    tick()
+                }
+            }
+        }
+        tick()
     }
 
     private sealed interface AddressBar {
@@ -121,11 +223,114 @@ class FocusAccessibilityService : AccessibilityService() {
         return AddressBar.NotFound
     }
 
-    private fun check() {
-        val pkg = currentPackage ?: return
+    /** Counts time, then shows or hides the block screen. Called on every change and on a timer. */
+    private fun tick() {
+        if (!usageLoaded) return
         val now = LocalDateTime.now()
-        val block = RuleEngine.blockFor(pkg, currentHost, now, rules)
+        val pkg = currentPackage.takeIf { userPresent }
+        val host = currentHost.takeIf { pkg != null }
+
+        val matching = if (pkg == null) {
+            emptySet()
+        } else {
+            rules.filter { it.enabled && RuleEngine.matches(it, pkg, host, hostInAdultList) }.map { it.id }.toSet()
+        }
+        val blocked = blockedRuleIds.isNotEmpty()
+        ruleTime.update(matching - blockedRuleIds, now)
+        val item = when {
+            pkg == null || blocked -> null
+            host != null -> "web:$host"
+            else -> "app:$pkg"
+        }
+        itemTime.update(setOfNotNull(item), now)
+
+        val block = if (pkg == null) null else RuleEngine.blockFor(pkg, host, now, rules, hostInAdultList) { usageOf(it, now) }
+        blockedRuleIds = if (block != null) matching else emptySet()
+
+        if (block != null && block.reason is Condition.SessionLimit && cooldowns.get(block.rule.id)?.isAfter(now) != true) {
+            cooldowns.set(block.rule.id, block.until)
+            ruleTime.endSession(block.rule.id)
+        }
         if (block != null) overlay?.show(block, now) else overlay?.hide()
+        if (block == null) warnIfAlmostOut(matching, now)
+    }
+
+    private fun usageOf(rule: Rule, now: LocalDateTime): RuleUsage {
+        val today = ruleTime.dayTotals(rule.id, now.toLocalDate())
+        return RuleUsage(
+            secondsToday = today.seconds,
+            opensToday = today.opens,
+            sessionSeconds = ruleTime.sessionSeconds(rule.id, now),
+            inSession = ruleTime.isActive(rule.id),
+            cooldownUntil = cooldowns.get(rule.id),
+        )
+    }
+
+    /** "1 minute left" once, when a daily budget or a session is about to run out. */
+    private fun warnIfAlmostOut(matching: Set<Long>, now: LocalDateTime) {
+        for (rule in rules) {
+            if (rule.id !in matching) continue
+            val left = RuleEngine.secondsLeft(rule, usageOf(rule, now)) ?: continue
+            if (left !in 1..WARN_AT_SECONDS) continue
+            val last = lastWarning[rule.id]
+            if (last != null && Duration.between(last, now).toMinutes() < 5) continue
+            lastWarning[rule.id] = now
+            Toast.makeText(this, getString(R.string.warning_one_minute, rule.name), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private suspend fun loadTodayUsage() {
+        val today = LocalDate.now()
+        runCatching { usageRepository.forDay(today) }.getOrDefault(emptyList()).forEach { row ->
+            val totals = Totals(row.seconds, row.opens)
+            if (row.kind == UsageRepository.KIND_RULE) {
+                row.item.toLongOrNull()?.let { ruleTime.restore(Slot(it, today, row.hour), totals) }
+            } else {
+                itemTime.restore(Slot("${row.kind}:${row.item}", today, row.hour), totals)
+            }
+        }
+    }
+
+    private suspend fun flushUsage() {
+        val rows = ruleTime.takeDirty().map { (slot, t) ->
+            UsageSlotEntity(UsageRepository.KIND_RULE, slot.key.toString(), slot.date.toString(), slot.hour, t.seconds, t.opens)
+        } + itemTime.takeDirty().map { (slot, t) ->
+            val (kind, item) = slot.key.split(":", limit = 2)
+            UsageSlotEntity(kind, item, slot.date.toString(), slot.hour, t.seconds, t.opens)
+        }
+        if (rows.isNotEmpty()) runCatching { usageRepository.save(rows) }
+        val yesterday = LocalDate.now().minusDays(1)
+        ruleTime.forgetBefore(yesterday)
+        itemTime.forgetBefore(yesterday)
+    }
+
+    /** Persistent notification: makes OxygenOS much less likely to stop FocusGuard. */
+    private fun startStatusNotification() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW),
+        )
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.notif_title))
+            .setContentText(getString(R.string.notif_text))
+            .setOngoing(true)
+            .setContentIntent(open)
+            .build()
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        } catch (e: Exception) {
+            // Blocking still works without it; the notification only helps against battery killers.
+            Log.w(TAG, "Could not start the status notification", e)
+        }
     }
 
     /**
@@ -141,13 +346,22 @@ class FocusAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
-        scope.cancel()
+        runCatching { unregisterReceiver(screenReceiver) }
         overlay?.hide()
+        // Save the last minutes before stopping.
+        scope.launch { withContext(NonCancellable) { flushUsage() } }
+        scope.cancel()
         super.onDestroy()
     }
 
     private companion object {
-        const val CHECK_EVERY_MS = 30_000L
-        const val URL_READ_DELAY_MS = 300L
+        const val TAG = "FocusGuard"
+        const val TICK_IN_USE_MS = 5_000L
+        const val TICK_IDLE_MS = 60_000L
+        const val FLUSH_EVERY_MS = 30_000L
+        const val URL_MIN_GAP_MS = 150L
+        const val WARN_AT_SECONDS = 60L
+        const val CHANNEL_ID = "status"
+        const val NOTIFICATION_ID = 1
     }
 }

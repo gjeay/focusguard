@@ -119,12 +119,15 @@ private fun RuleCard(rule: Rule, now: LocalDateTime, onClick: () -> Unit, onTogg
     val sites = rule.group.domains.size
     val appsText = if (apps == 1) stringResource(R.string.rule_one_app) else stringResource(R.string.rule_n_apps, apps)
     val sitesText = if (sites == 1) stringResource(R.string.rule_one_site) else stringResource(R.string.rule_n_sites, sites)
-    val condition = rule.conditions.firstOrNull()?.let { describeCondition(context, it) }.orEmpty()
-    val summary = listOfNotNull(
-        condition,
-        appsText.takeIf { apps > 0 },
-        sitesText.takeIf { sites > 0 },
-    ).joinToString(" · ")
+    val adultText = stringResource(R.string.adult_list_short)
+    val summary = (
+        rule.conditions.map { describeCondition(context, it) } +
+            listOfNotNull(
+                appsText.takeIf { apps > 0 },
+                sitesText.takeIf { sites > 0 },
+                adultText.takeIf { rule.group.adultList },
+            )
+        ).joinToString(" · ")
 
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

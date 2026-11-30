@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.focusguard.apps.AppCatalog
 import app.focusguard.apps.AppInfo
+import app.focusguard.data.BlocklistRepository
+import app.focusguard.data.BlocklistStatus
 import app.focusguard.data.RuleRepository
 import app.focusguard.rules.Condition
 import app.focusguard.rules.Rule
@@ -26,37 +28,69 @@ data class EditorState(
     val name: String = "",
     val packages: Set<String> = emptySet(),
     val domains: Set<String> = emptySet(),
+    val adultList: Boolean = false,
     val websiteInput: String = "",
     val websiteError: Boolean = false,
+    /** true = always blocked; false = the limits below. */
     val always: Boolean = true,
+    val scheduleOn: Boolean = false,
     val days: Set<DayOfWeek> = DayOfWeek.values().toSet(),
     val start: LocalTime = LocalTime.of(22, 0),
     val end: LocalTime = LocalTime.of(7, 0),
+    val budgetOn: Boolean = false,
+    val budgetMinutes: Int = 5,
+    val opensOn: Boolean = false,
+    val maxOpens: Int = 3,
+    val sessionOn: Boolean = false,
+    val sessionMinutes: Int = 10,
+    val cooldownMinutes: Int = 30,
     val enabled: Boolean = true,
 ) {
     val isNew: Boolean get() = id == 0L
-    val canSave: Boolean get() = (packages.isNotEmpty() || domains.isNotEmpty()) && (always || days.isNotEmpty())
+    private val hasTargets: Boolean get() = packages.isNotEmpty() || domains.isNotEmpty() || adultList
+    private val anyLimit: Boolean get() = scheduleOn || budgetOn || opensOn || sessionOn
+    val canSave: Boolean
+        get() = hasTargets && (always || (anyLimit && (!scheduleOn || days.isNotEmpty())))
 
     fun toRule(finalName: String): Rule = Rule(
         id = id,
-        group = TargetGroup(finalName, packages, domains),
-        conditions = listOf(if (always) Condition.Always else Condition.Schedule(days, start, end)),
+        group = TargetGroup(finalName, packages, domains, adultList),
+        conditions = if (always) {
+            listOf(Condition.Always)
+        } else {
+            buildList {
+                if (scheduleOn) add(Condition.Schedule(days, start, end))
+                if (budgetOn) add(Condition.DailyBudget(budgetMinutes))
+                if (opensOn) add(Condition.OpenLimit(maxOpens))
+                if (sessionOn) add(Condition.SessionLimit(sessionMinutes, cooldownMinutes))
+            }
+        },
         enabled = enabled,
     )
 
     companion object {
         fun from(rule: Rule): EditorState {
-            val schedule = rule.conditions.filterIsInstance<Condition.Schedule>().firstOrNull()
-            val base = EditorState(
+            var s = EditorState(
                 loading = false,
                 id = rule.id,
                 name = rule.name,
                 packages = rule.group.packages,
                 domains = rule.group.domains,
-                always = schedule == null,
+                adultList = rule.group.adultList,
+                always = rule.conditions.any { it is Condition.Always },
                 enabled = rule.enabled,
             )
-            return if (schedule == null) base else base.copy(days = schedule.days, start = schedule.start, end = schedule.end)
+            for (c in rule.conditions) {
+                s = when (c) {
+                    Condition.Always -> s
+                    is Condition.Schedule -> s.copy(scheduleOn = true, days = c.days, start = c.start, end = c.end)
+                    is Condition.DailyBudget -> s.copy(budgetOn = true, budgetMinutes = c.minutes)
+                    is Condition.OpenLimit -> s.copy(opensOn = true, maxOpens = c.maxOpens)
+                    is Condition.SessionLimit ->
+                        s.copy(sessionOn = true, sessionMinutes = c.maxMinutes, cooldownMinutes = c.cooldownMinutes)
+                }
+            }
+            return s
         }
     }
 }
@@ -65,6 +99,7 @@ data class EditorState(
 class RuleEditorViewModel @Inject constructor(
     private val repository: RuleRepository,
     private val catalog: AppCatalog,
+    private val blocklist: BlocklistRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(EditorState())
@@ -72,6 +107,8 @@ class RuleEditorViewModel @Inject constructor(
 
     private val _apps = MutableStateFlow<List<AppInfo>>(emptyList())
     val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
+
+    val blocklistStatus: StateFlow<BlocklistStatus> = blocklist.status
 
     /** Called each time the editor opens. [ruleId] 0 = new rule. */
     fun load(ruleId: Long) {
@@ -95,6 +132,16 @@ class RuleEditorViewModel @Inject constructor(
         }
     }
 
+    fun toggleDay(day: DayOfWeek) = _state.update {
+        it.copy(days = if (day in it.days) it.days - day else it.days + day)
+    }
+
+    /** "With limits" starts with a daily time limit, the most common choice. */
+    fun setAlways(always: Boolean) = _state.update {
+        val none = !(it.scheduleOn || it.budgetOn || it.opensOn || it.sessionOn)
+        it.copy(always = always, budgetOn = it.budgetOn || (!always && none))
+    }
+
     fun setWebsiteInput(value: String) = _state.update { it.copy(websiteInput = value, websiteError = false) }
 
     fun addWebsite() = _state.update { s ->
@@ -105,8 +152,14 @@ class RuleEditorViewModel @Inject constructor(
 
     fun removeWebsite(domain: String) = _state.update { it.copy(domains = it.domains - domain) }
 
-    fun toggleDay(day: DayOfWeek) = _state.update {
-        it.copy(days = if (day in it.days) it.days - day else it.days + day)
+    /** Turning the adult list on downloads it the first time. */
+    fun setAdultList(on: Boolean) {
+        _state.update { it.copy(adultList = on) }
+        if (on && blocklist.status.value.count == 0) updateBlocklist()
+    }
+
+    fun updateBlocklist() {
+        viewModelScope.launch { blocklist.update() }
     }
 
     fun save(onDone: () -> Unit) {
@@ -114,8 +167,9 @@ class RuleEditorViewModel @Inject constructor(
         // A website typed but not added yet still counts.
         Domains.normalize(s.websiteInput)?.let { s = s.copy(domains = s.domains + it, websiteInput = "") }
         if (!s.canSave) return
+        val toSave = s.toRule(s.name.trim().ifEmpty { defaultName(s) })
         viewModelScope.launch {
-            repository.save(s.toRule(s.name.trim().ifEmpty { defaultName(s) }))
+            repository.save(toSave)
             onDone()
         }
     }
@@ -132,6 +186,7 @@ class RuleEditorViewModel @Inject constructor(
         val labels = _apps.value.filter { it.packageName in s.packages }.map { it.label }
             .ifEmpty { s.domains.sorted() }
         return when {
+            labels.isEmpty() && s.adultList -> "Adult content"
             labels.isEmpty() -> "My rule"
             labels.size == 1 -> labels[0]
             else -> "${labels[0]} +${labels.size - 1}"

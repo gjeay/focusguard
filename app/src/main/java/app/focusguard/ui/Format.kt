@@ -5,6 +5,7 @@ import app.focusguard.R
 import app.focusguard.rules.Condition
 import java.time.DayOfWeek
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
@@ -15,12 +16,25 @@ private val HOURS = DateTimeFormatter.ofPattern("HH:mm")
 private val WEEKDAYS = DayOfWeek.values().toSet() - DayOfWeek.SATURDAY - DayOfWeek.SUNDAY
 private val WEEKEND = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
 
-fun formatTime(time: java.time.LocalTime): String = time.format(HOURS)
+fun formatTime(time: LocalTime): String = time.format(HOURS)
 
+/** Short text for a rule card: "Mon–Fri 22:00–07:00", "5 min a day", "3 opens a day"… */
 fun describeCondition(context: Context, condition: Condition): String = when (condition) {
     Condition.Always -> context.getString(R.string.always_blocked)
     is Condition.Schedule ->
-        "${describeDays(context, condition.days)} · ${formatTime(condition.start)}–${formatTime(condition.end)}"
+        "${describeDays(context, condition.days)} ${formatTime(condition.start)}–${formatTime(condition.end)}"
+    is Condition.DailyBudget -> context.getString(R.string.cond_budget, condition.minutes)
+    is Condition.OpenLimit -> context.getString(R.string.cond_opens, condition.maxOpens)
+    is Condition.SessionLimit -> context.getString(R.string.cond_session, condition.maxMinutes, condition.cooldownMinutes)
+}
+
+/** Why the block screen is shown, or null when "Always blocked" already says it. */
+fun describeReason(context: Context, condition: Condition): String? = when (condition) {
+    Condition.Always -> null
+    is Condition.Schedule -> context.getString(R.string.reason_schedule, describeCondition(context, condition))
+    is Condition.DailyBudget -> context.getString(R.string.reason_budget, condition.minutes)
+    is Condition.OpenLimit -> context.getString(R.string.reason_opens, condition.maxOpens)
+    is Condition.SessionLimit -> context.getString(R.string.reason_session, condition.maxMinutes)
 }
 
 fun describeDays(context: Context, days: Set<DayOfWeek>): String = when {

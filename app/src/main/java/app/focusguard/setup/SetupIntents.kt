@@ -30,6 +30,12 @@ object SetupIntents {
         }
     }
 
+    /** Android has no public shortcut to Private DNS: open the network settings (OnePlus: Connection & sharing). */
+    fun networkSettings(): List<Intent> = listOf(
+        Intent(Settings.ACTION_WIRELESS_SETTINGS),
+        Intent(Settings.ACTION_SETTINGS),
+    )
+
     fun appInfo(context: Context): Intent =
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri(context))
 

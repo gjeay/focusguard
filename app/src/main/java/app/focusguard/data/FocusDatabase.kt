@@ -13,15 +13,36 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
-@Database(entities = [RuleEntity::class], version = 2, exportSchema = false)
+@Database(
+    entities = [RuleEntity::class, UsageSlotEntity::class, BlockedDomain::class],
+    version = 3,
+    exportSchema = false,
+)
 abstract class FocusDatabase : RoomDatabase() {
     abstract fun ruleDao(): RuleDao
+    abstract fun usageDao(): UsageDao
+    abstract fun blocklistDao(): BlocklistDao
 }
 
 /** v2 (M3): websites in rules. Keeps the rules already on the phone. */
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE rules ADD COLUMN domains TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+/** v3 (M4): time limits, adult list, usage history, blocklist. Existing schedules stay on. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        listOf("adultList", "scheduleOn", "budgetMinutes", "openLimit", "sessionMinutes", "cooldownMinutes")
+            .forEach { db.execSQL("ALTER TABLE rules ADD COLUMN $it INTEGER NOT NULL DEFAULT 0") }
+        db.execSQL("UPDATE rules SET scheduleOn = 1 WHERE kind = 'SCHEDULE'")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS usage_slots (kind TEXT NOT NULL, item TEXT NOT NULL, day TEXT NOT NULL, " +
+                "hour INTEGER NOT NULL, seconds INTEGER NOT NULL, opens INTEGER NOT NULL, " +
+                "PRIMARY KEY(kind, item, day, hour))",
+        )
+        db.execSQL("CREATE TABLE IF NOT EXISTS blocklist (domain TEXT NOT NULL, PRIMARY KEY(domain))")
     }
 }
 
@@ -32,9 +53,12 @@ object DatabaseModule {
     @Singleton
     fun database(@ApplicationContext context: Context): FocusDatabase =
         Room.databaseBuilder(context, FocusDatabase::class.java, "focusguard.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides
     fun ruleDao(db: FocusDatabase): RuleDao = db.ruleDao()
+
+    @Provides
+    fun usageDao(db: FocusDatabase): UsageDao = db.usageDao()
 }

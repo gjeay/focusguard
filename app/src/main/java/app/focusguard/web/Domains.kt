@@ -22,4 +22,25 @@ object Domains {
 
     /** A domain always covers its subdomains: "instagram.com" matches "m.instagram.com". */
     fun matches(host: String, domain: String): Boolean = host == domain || host.endsWith(".$domain")
+
+    /** "a.b.example.com" → [a.b.example.com, b.example.com, example.com]: what to look up in a blocklist. */
+    fun parents(host: String): List<String> {
+        val labels = host.split('.')
+        return (0 until labels.size - 1).map { labels.drop(it).joinToString(".") }
+    }
+
+    /**
+     * One line of a public blocklist, in hosts format ("0.0.0.0 example.com # comment")
+     * or plain format ("example.com"). Null for comments, IP addresses and local names.
+     */
+    fun parseBlocklistLine(line: String): String? {
+        val parts = line.substringBefore('#').trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return null
+        val first = parts[0]
+        val token = if (parts.size >= 2 && (isIp(first) || first == "::1")) parts[1] else first
+        if (isIp(token)) return null
+        return normalize(token)
+    }
+
+    private fun isIp(value: String): Boolean = value.isNotEmpty() && value.all { it.isDigit() || it == '.' }
 }

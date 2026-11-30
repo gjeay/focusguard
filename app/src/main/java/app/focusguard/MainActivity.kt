@@ -85,6 +85,7 @@ private fun AppRoot(setupVm: SetupViewModel = hiltViewModel()) {
                     },
                     onConfirm = setupVm::setConfirmed,
                     onContinue = { screen = Screen.Home },
+                    onOpenNetworkSettings = { SetupIntents.open(context, SetupIntents.networkSettings()) },
                     modifier = modifier,
                 )
             }
