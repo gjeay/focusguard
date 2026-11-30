@@ -137,11 +137,11 @@ fun StatsScreen(modifier: Modifier = Modifier, vm: StatsViewModel = hiltViewMode
 
 /**
  * Fixed colours, the same in the split bar, the stacked columns and the list (they do not follow
- * the phone's theme). Neutral is violet so it does not blend with grey backgrounds and app icons.
+ * the phone's theme). Neutral is teal so it does not blend with grey backgrounds and app icons.
  */
 private fun categoryColor(category: Category): Color = when (category) {
     Category.DISTRACTING -> Color(0xFFF57C00) // orange
-    Category.NEUTRAL -> Color(0xFF9575CD) // violet
+    Category.NEUTRAL -> Color(0xFF26A69A) // teal
     Category.PRODUCTIVE -> Color(0xFF1E88E5) // blue
 }
 

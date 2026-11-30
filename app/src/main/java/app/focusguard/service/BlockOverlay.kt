@@ -101,7 +101,7 @@ class BlockOverlay(
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(0xFF1E5B4F.toInt())
+            setBackgroundColor(0xFF167D3E.toInt()) // brand green of the logo
             setPadding(px(32), px(32), px(32), px(32))
             addView(titleView)
             addView(ruleView)
