@@ -10,10 +10,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
@@ -74,6 +76,9 @@ class FocusAccessibilityService : AccessibilityService() {
     private var currentPackage: String? = null
     /** Package of the last window event, used when the window list is not available. */
     private var lastEventPackage: String? = null
+    /** App shown in a picture-in-picture window (mini player), if any. */
+    private var pipPackage: String? = null
+    private var lastPipPause = 0L
     /** Website open in the current browser, null outside browsers or when unknown. */
     private var currentHost: String? = null
     private var hostInAdultList = false
@@ -173,17 +178,33 @@ class FocusAccessibilityService : AccessibilityService() {
      * The app in front = the focused application window. Window events alone are not reliable:
      * OxygenOS system windows send them too, which made the counter pause.
      */
-    private fun foregroundPackage(): String? = try {
+    private class Front(val focused: String?, val pictureInPicture: String?)
+
+    /**
+     * The focused app window, plus a picture-in-picture window (YouTube mini player…) if there is one.
+     * Null when the window list is not available. [Front.focused] is null when that window cannot be
+     * read (e.g. some full-screen videos): then the last known app is kept.
+     */
+    private fun readWindows(): Front? = try {
         val appWindows = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-        val window = appWindows.firstOrNull { it.isFocused } ?: appWindows.firstOrNull { it.isActive }
-        window?.root?.packageName?.toString()
+        if (appWindows.isEmpty()) {
+            null
+        } else {
+            val pip = appWindows.firstOrNull { it.isInPictureInPictureMode }
+            val normal = appWindows.filter { !it.isInPictureInPictureMode }
+            val focused = normal.firstOrNull { it.isFocused } ?: normal.firstOrNull { it.isActive }
+            Front(focused?.root?.packageName?.toString(), pip?.root?.packageName?.toString())
+        }
     } catch (e: RuntimeException) {
         null
     }
 
-    /** Updates [currentPackage]; returns true when it changed. */
+    /** Updates [currentPackage] and [pipPackage]; returns true when the app in front changed. */
     private fun refreshForeground(): Boolean {
-        val pkg = foregroundPackage() ?: lastEventPackage ?: return false
+        val front = readWindows()
+        pipPackage = front?.pictureInPicture?.takeIf { it !in ignored }
+        // Window events are only used when the window list is not available at all.
+        val pkg = (if (front == null) lastEventPackage else front.focused) ?: return false
         if (pkg in ignored || pkg == currentPackage) return false
         currentPackage = pkg
         currentHost = null
@@ -256,33 +277,52 @@ class FocusAccessibilityService : AccessibilityService() {
             }
         }
         val now = LocalDateTime.now()
-        val pkg = currentPackage.takeIf { userPresent() }
+        val present = userPresent()
+        val pkg = currentPackage.takeIf { present }
         val host = currentHost.takeIf { pkg != null }
+        // A mini player of another app counts as used too (watching a video in picture-in-picture).
+        val pip = pipPackage.takeIf { present && it != pkg }
 
-        val matching = if (pkg == null) {
-            emptySet()
-        } else {
-            rules.filter { it.enabled && RuleEngine.matches(it, pkg, host, hostInAdultList) }.map { it.id }.toSet()
-        }
-        val blocked = blockedRuleIds.isNotEmpty()
-        ruleTime.update(matching - blockedRuleIds, now)
+        val matching = if (pkg == null) emptySet() else matchingRules(pkg, host, hostInAdultList)
+        val matchingPip = if (pip == null) emptySet() else matchingRules(pip, null, false)
+        ruleTime.update((matching + matchingPip) - blockedRuleIds, now)
         val item = when {
-            pkg == null || blocked -> null
+            pkg == null || blockedRuleIds.any { it in matching } -> null
             host != null -> "web:$host"
             else -> "app:$pkg"
         }
-        itemTime.update(setOfNotNull(item), now)
+        val pipItem = pip?.takeIf { blockedRuleIds.none { it in matchingPip } }?.let { "app:$it" }
+        itemTime.update(setOfNotNull(item, pipItem), now)
 
         val block = if (pkg == null) null else RuleEngine.blockFor(pkg, host, now, rules, hostInAdultList) { usageOf(it, now) }
-        blockedRuleIds = if (block != null) matching else emptySet()
+        val pipBlock = if (pip == null) null else RuleEngine.blockFor(pip, null, now, rules) { usageOf(it, now) }
+        blockedRuleIds = (if (block != null) matching else emptySet()) + (if (pipBlock != null) matchingPip else emptySet())
 
-        if (block != null && block.reason is Condition.SessionLimit && cooldowns.get(block.rule.id)?.isAfter(now) != true) {
-            cooldowns.set(block.rule.id, block.until)
-            ruleTime.endSession(block.rule.id)
+        for (b in listOfNotNull(block, pipBlock)) {
+            if (b.reason is Condition.SessionLimit && cooldowns.get(b.rule.id)?.isAfter(now) != true) {
+                cooldowns.set(b.rule.id, b.until)
+                ruleTime.endSession(b.rule.id)
+            }
         }
         if (block != null) overlay?.show(block, now) else overlay?.hide()
-        if (block == null) warnIfAlmostOut(matching, now)
+        // The block screen cannot cover a mini player usefully: pause its video or music instead.
+        if (pipBlock != null) pausePictureInPicture(pipBlock.rule.name)
+        if (block == null) warnIfAlmostOut(matching + matchingPip, now)
         liveUsage.publish(rules.filter { it.hasTimeLimits }.associate { it.id to usageOf(it, now) })
+    }
+
+    private fun matchingRules(pkg: String, host: String?, inAdultList: Boolean): Set<Long> =
+        rules.filter { it.enabled && RuleEngine.matches(it, pkg, host, inAdultList) }.map { it.id }.toSet()
+
+    /** Sends "pause" to the app playing media (no extra permission needed), at most every 10 s. */
+    private fun pausePictureInPicture(ruleName: String) {
+        val nowMs = SystemClock.uptimeMillis()
+        if (nowMs - lastPipPause < PIP_PAUSE_EVERY_MS) return
+        lastPipPause = nowMs
+        val audio = getSystemService(AudioManager::class.java) ?: return
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
+        Toast.makeText(this, getString(R.string.pip_paused, ruleName), Toast.LENGTH_LONG).show()
     }
 
     private fun usageOf(rule: Rule, now: LocalDateTime): RuleUsage {
@@ -391,6 +431,7 @@ class FocusAccessibilityService : AccessibilityService() {
         const val FLUSH_EVERY_MS = 30_000L
         const val URL_MIN_GAP_MS = 150L
         const val WARN_AT_SECONDS = 60L
+        const val PIP_PAUSE_EVERY_MS = 10_000L
         const val CHANNEL_ID = "status"
         const val NOTIFICATION_ID = 1
     }
