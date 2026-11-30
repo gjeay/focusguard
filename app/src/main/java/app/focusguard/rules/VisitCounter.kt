@@ -85,6 +85,12 @@ class VisitCounter<K>(
         return changed
     }
 
+    /** Drops every counted slot of [key] (the user deleted its history). Sessions are kept. */
+    fun forget(key: K) {
+        slots.keys.removeAll { it.key == key }
+        dirty.removeAll { it.key == key }
+    }
+
     /** Frees memory: older days are already saved. */
     fun forgetBefore(date: LocalDate) {
         slots.keys.removeAll { it.date < date && it !in dirty }

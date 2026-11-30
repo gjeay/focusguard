@@ -39,6 +39,13 @@ class UsageRepository @Inject constructor(
     suspend fun setCategory(key: String, category: Category) =
         categoryDao.save(CategoryEntity(key, category.name))
 
+    /** Deletes the Stats history of "app:<package>" (screen + background) or "web:<domain>". */
+    suspend fun deleteItem(key: String) {
+        val item = key.substringAfter(':')
+        val kinds = if (key.startsWith("app:")) listOf(KIND_APP, KIND_BACKGROUND) else listOf(KIND_WEB)
+        dao.deleteItem(kinds, item)
+    }
+
     companion object {
         const val KIND_RULE = "rule"
         const val KIND_RULE_BACKGROUND = "rulebg"

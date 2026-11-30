@@ -3,7 +3,10 @@ package app.focusguard.stats
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import android.os.Build
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +25,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,7 +45,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -64,6 +72,7 @@ fun StatsScreen(
     val period by vm.period.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val backgroundOverrides by vm.backgroundOverrides.collectAsStateWithLifecycle()
+    val blurred by vm.blurred.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -115,7 +124,7 @@ fun StatsScreen(
         val selectedKey = current.selectedKey
         val trend = current.trend
         if (selectedKey != null && trend != null) {
-            item { SelectedCard(selectedKey, trend, backgroundOverrides, vm) }
+            item { SelectedCard(selectedKey, trend, backgroundOverrides, selectedKey in blurred, vm) }
         }
         item { TotalCard(current.summary, showSplit = selectedKey == null && current.filter == null) }
         item { ChartCard(current) }
@@ -138,7 +147,17 @@ fun StatsScreen(
             }
         }
         items(current.items, key = { it.key }) { item ->
-            ItemRow(item, selected = item.key == selectedKey, vm = vm)
+            ItemRow(item, selected = item.key == selectedKey, blurred = item.key in blurred, vm = vm)
+        }
+        if (current.hiddenItems.isNotEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.stats_hidden_title, current.hiddenItems.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            items(current.hiddenItems, key = { "hidden:$it" }) { key -> HiddenRow(key, key in blurred, vm) }
         }
         item {
             Text(
@@ -183,21 +202,43 @@ private fun rememberItemInfo(key: String, vm: StatsViewModel): Pair<String, AppI
     return (info?.label ?: name) to info
 }
 
+/** Blur works from Android 12; older phones get a plain grey icon and dots instead. */
+private val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
 @Composable
-private fun ItemIcon(name: String, info: AppInfo?, size: Int = 36) {
+private fun ItemIcon(name: String, info: AppInfo?, size: Int = 36, blurred: Boolean = false) {
     val icon = info?.icon
-    if (icon != null) {
-        Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(size.dp))
+    val blur = if (blurred) Modifier.blur(8.dp) else Modifier
+    if (icon != null && (!blurred || canBlur)) {
+        Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(size.dp).then(blur))
     } else {
         Box(
             Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
-        ) { Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium) }
+        ) {
+            if (!blurred) Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+/** The app or website name, blurred when the user chose so. */
+@Composable
+private fun ItemName(label: String, blurred: Boolean, style: androidx.compose.ui.text.TextStyle) {
+    when {
+        !blurred -> Text(label, style = style, maxLines = 1)
+        canBlur -> Text(label, style = style, maxLines = 1, modifier = Modifier.blur(10.dp))
+        else -> Text("•".repeat(label.length.coerceIn(4, 12)), style = style, maxLines = 1)
     }
 }
 
 @Composable
-private fun SelectedCard(key: String, trend: ItemTrend, backgroundOverrides: Map<String, Boolean>, vm: StatsViewModel) {
+private fun SelectedCard(
+    key: String,
+    trend: ItemTrend,
+    backgroundOverrides: Map<String, Boolean>,
+    blurred: Boolean,
+    vm: StatsViewModel,
+) {
     val (label, info) = rememberItemInfo(key, vm)
     val packageName = key.takeIf { it.startsWith("app:") }?.removePrefix("app:")
     Card(
@@ -206,11 +247,11 @@ private fun SelectedCard(key: String, trend: ItemTrend, backgroundOverrides: Map
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ItemIcon(label, info, size = 40)
+                ItemIcon(label, info, size = 40, blurred = blurred)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.stats_only), style = MaterialTheme.typography.labelMedium)
-                    Text(label, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    ItemName(label, blurred, MaterialTheme.typography.titleLarge)
                 }
                 TextButton(onClick = { vm.select(null) }) { Text(stringResource(R.string.stats_show_all)) }
             }
@@ -388,24 +429,69 @@ private fun ChartCard(ui: StatsUi) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ItemRow(item: ItemStat, selected: Boolean, vm: StatsViewModel) {
+private fun ItemRow(item: ItemStat, selected: Boolean, blurred: Boolean, vm: StatsViewModel) {
     val (label, info) = rememberItemInfo(item.key, vm)
     var menu by remember { mutableStateOf(false) }
+    var actions by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+
+    if (confirmDelete) {
+        DeleteHistoryDialog(
+            label = if (blurred) stringResource(R.string.stats_this_item) else label,
+            onDismiss = { confirmDelete = false },
+            onDelete = {
+                confirmDelete = false
+                vm.deleteHistory(item.key)
+            },
+        )
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .clickable { vm.select(item.key) }
+            .combinedClickable(
+                onClick = { vm.select(item.key) },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    actions = true
+                },
+            )
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ItemIcon(label, info)
+        ItemIcon(label, info, blurred = blurred)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            ItemName(label, blurred, MaterialTheme.typography.bodyLarge)
+            // Long-press menu, opened under the name.
+            DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (blurred) R.string.stats_unblur else R.string.stats_blur)) },
+                    onClick = {
+                        actions = false
+                        vm.setBlurred(item.key, !blurred)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.stats_hide)) },
+                    onClick = {
+                        actions = false
+                        vm.setHidden(item.key, true)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.stats_delete), color = MaterialTheme.colorScheme.error) },
+                    onClick = {
+                        actions = false
+                        confirmDelete = true
+                    },
+                )
+            }
             val line = stringResource(R.string.stats_item_line, formatHours(item.seconds), item.opens)
             val bgText = if (item.backgroundSeconds > 0) {
                 " · " + stringResource(R.string.stats_item_background, formatHours(item.backgroundSeconds))
@@ -435,6 +521,34 @@ private fun ItemRow(item: ItemStat, selected: Boolean, vm: StatsViewModel) {
             }
         }
     }
+}
+
+/** An item hidden from Stats, with a button to show it again. */
+@Composable
+private fun HiddenRow(key: String, blurred: Boolean, vm: StatsViewModel) {
+    val (label, info) = rememberItemInfo(key, vm)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        ItemIcon(label, info, size = 28, blurred = blurred)
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.weight(1f)) { ItemName(label, blurred, MaterialTheme.typography.bodyMedium) }
+        TextButton(onClick = { vm.setHidden(key, false) }) { Text(stringResource(R.string.stats_unhide)) }
+    }
+}
+
+@Composable
+private fun DeleteHistoryDialog(label: String, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.stats_delete_title)) },
+        text = { Text(stringResource(R.string.stats_delete_body, label)) },
+        confirmButton = {
+            TextButton(
+                onClick = onDelete,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text(stringResource(R.string.stats_delete_confirm)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** "2 h 15 min", "45 min", "30 s". */

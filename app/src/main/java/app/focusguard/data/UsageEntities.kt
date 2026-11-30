@@ -36,6 +36,10 @@ interface UsageDao {
     /** Apps, websites and background use (not rules) between two ISO dates, live: updates when the service saves. */
     @Query("SELECT * FROM usage_slots WHERE kind IN ('app', 'web', 'bg') AND day >= :from AND day <= :to")
     fun observeItems(from: String, to: String): Flow<List<UsageSlotEntity>>
+
+    /** Removes the history of one app or website (rule budgets, kinds rule/rulebg, are kept). */
+    @Query("DELETE FROM usage_slots WHERE kind IN (:kinds) AND item = :item")
+    suspend fun deleteItem(kinds: List<String>, item: String)
 }
 
 /** The user's own category for an app ("app:<package>") or website ("web:<domain>"). Database v4. */

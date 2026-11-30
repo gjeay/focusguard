@@ -32,6 +32,7 @@ import app.focusguard.R
 import app.focusguard.data.BackgroundApps
 import app.focusguard.data.BlocklistRepository
 import app.focusguard.data.RuleRepository
+import app.focusguard.data.StatsPrivacy
 import app.focusguard.data.UsageRepository
 import app.focusguard.data.UsageSlotEntity
 import app.focusguard.rules.Condition
@@ -72,6 +73,7 @@ class FocusAccessibilityService : AccessibilityService() {
     @Inject lateinit var blocklist: BlocklistRepository
     @Inject lateinit var liveUsage: LiveUsage
     @Inject lateinit var backgroundApps: BackgroundApps
+    @Inject lateinit var statsPrivacy: StatsPrivacy
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var rules: List<Rule> = emptyList()
@@ -166,6 +168,14 @@ class FocusAccessibilityService : AccessibilityService() {
             }
         }
         scope.launch { blocklist.refreshIfStale() }
+        // History deleted in Stats: drop today's counts held in memory, so the next save does not bring them back.
+        scope.launch {
+            statsPrivacy.deleted.collect { key ->
+                itemTime.forget(key)
+                if (key.startsWith("app:")) backgroundTime.forget(key.removePrefix("app:"))
+                runCatching { usageRepository.deleteItem(key) }
+            }
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

@@ -83,4 +83,15 @@ class VisitCounterTest {
         assertEquals(60L, c.dayTotals("insta", day).seconds)
         assertEquals(60L, c.dayTotals("insta", day.plusDays(1)).seconds)
     }
+
+    @Test
+    fun `forget drops the counted time of one key only`() {
+        val c = VisitCounter<String>()
+        val end = c.stay(setOf("insta", "web"), at(10, 0), 60)
+        c.update(emptySet(), end)
+        c.forget("insta")
+        assertEquals(0L, c.dayTotals("insta", day).seconds)
+        assertEquals(60L, c.dayTotals("web", day).seconds)
+        assertEquals(setOf("web"), c.takeDirty().keys.map { it.key }.toSet())
+    }
 }
