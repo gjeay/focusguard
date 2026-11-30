@@ -492,17 +492,19 @@ private fun ItemRow(item: ItemStat, selected: Boolean, blurred: Boolean, vm: Sta
                     },
                 )
             }
-            val line = stringResource(R.string.stats_item_line, formatHours(item.seconds), item.opens)
-            val bgText = if (item.backgroundSeconds > 0) {
-                " · " + stringResource(R.string.stats_item_background, formatHours(item.backgroundSeconds))
-            } else {
-                ""
-            }
             Text(
-                line + bgText,
+                stringResource(R.string.stats_item_line, formatHours(item.seconds), item.opens),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Background use on its own line, under time and opens.
+            if (item.backgroundSeconds > 0) {
+                Text(
+                    stringResource(R.string.stats_item_background, formatHours(item.backgroundSeconds)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Box {
             TextButton(onClick = { menu = true }) {

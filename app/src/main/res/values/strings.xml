@@ -34,6 +34,9 @@
     <string name="rule_one_app">1 app</string>
     <string name="rule_n_apps">%1$d apps</string>
     <string name="blocking_now">Blocking now</string>
+    <string name="rule_state_on">On</string>
+    <string name="rule_state_off">Off</string>
+    <string name="rule_state_paused">Paused</string>
 
     <string name="cancel">Cancel</string>
     <string name="rule_name">Name</string>

@@ -1,9 +1,17 @@
 package app.focusguard.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -189,10 +197,41 @@ private fun RuleCard(
         keywordsText.takeIf { words > 0 },
     ).joinToString(" · ")
 
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    // State at a glance: coloured stripe + label. Off rules are greyed out.
+    val paused = rule.enabled && rule.isPaused(now)
+    val (stateColor, stateLabel) = when {
+        !rule.enabled -> MaterialTheme.colorScheme.outline to stringResource(R.string.rule_state_off)
+        paused -> STATE_PAUSED to stringResource(R.string.rule_state_paused)
+        activeUntil != null -> MaterialTheme.colorScheme.error to stringResource(R.string.blocking_now)
+        else -> STATE_ON to stringResource(R.string.rule_state_on)
+    }
+    val colors = if (rule.enabled) {
+        CardDefaults.cardColors()
+    } else {
+        CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+        )
+    }
+
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), colors = colors) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+        Box(Modifier.width(6.dp).fillMaxHeight().background(stateColor))
+        Row(Modifier.weight(1f).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(rule.name, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(rule.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stateLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(stateColor)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
                 if (whenText.isNotEmpty()) {
                     Text(whenText, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -203,10 +242,10 @@ private fun RuleCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (activeUntil != null) {
-                    val until = if (activeUntil == LocalDateTime.MAX) "" else " · " + describeUntil(context, activeUntil, now)
+                // "Blocking now" is in the badge; here only when it unlocks.
+                if (activeUntil != null && activeUntil != LocalDateTime.MAX) {
                     Text(
-                        stringResource(R.string.blocking_now) + until,
+                        describeUntil(context, activeUntil, now),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -217,8 +256,13 @@ private fun RuleCard(
             Spacer(Modifier.width(12.dp))
             Switch(checked = rule.enabled, onCheckedChange = onToggle)
         }
+        }
     }
 }
+
+/** Fixed state colours (they do not follow the phone's theme). */
+private val STATE_ON = Color(0xFF2E7D32) // green: rule on, nothing blocked right now
+private val STATE_PAUSED = Color(0xFFF9A825) // amber: paused
 
 /** "Pause" with a choice of durations, or "Paused until 14:35 · Resume". */
 @Composable
