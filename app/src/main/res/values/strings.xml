@@ -105,7 +105,7 @@
     <string name="background_count_help">Audio or mini player while not on screen, screen on or off.</string>
     <string name="done">Done</string>
     <string name="stats_background_total">+ %1$s in background (audio, mini player)</string>
-    <string name="stats_item_background">%1$s in background</string>
+    <string name="stats_item_background">+ %1$s in background</string>
     <string name="stats_lighter_background">Lighter part of a column = background use.</string>
 
     <string name="adult_list_title">Adult websites list</string>

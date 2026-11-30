@@ -281,16 +281,19 @@ private fun RuleCard(
         Row(Modifier.weight(1f).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(rule.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+                    // Name on the left, state always at the right end of the line: same spot on every card.
+                    Text(rule.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
+                    // Soft badge: light tint + coloured text (not a solid block).
                     Text(
                         stateLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
+                        color = if (paused) STATE_PAUSED_TEXT else stateColor,
+                        maxLines = 1,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(stateColor)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                            .background(stateColor.copy(alpha = 0.14f))
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
                     )
                 }
                 if (whenText.isNotEmpty()) {
@@ -347,6 +350,7 @@ private fun RuleCard(
 /** Fixed state colours (they do not follow the phone's theme). */
 private val STATE_ON = Color(0xFF2E7D32) // green: rule on, nothing blocked right now
 private val STATE_PAUSED = Color(0xFFF9A825) // amber: paused
+private val STATE_PAUSED_TEXT = Color(0xFFB26A00) // darker amber, readable on the light tint
 
 /** "Pause" with a choice of durations, or "Paused until 14:35 · Resume". */
 @Composable
