@@ -18,6 +18,18 @@ private val WEEKEND = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
 
 fun formatTime(time: LocalTime): String = time.format(HOURS)
 
+/** "45 s", "3 min 20 s", "12 min". */
+fun formatDuration(seconds: Long): String {
+    val s = seconds.coerceAtLeast(0)
+    val min = s / 60
+    val sec = s % 60
+    return when {
+        min == 0L -> "$sec s"
+        sec == 0L || min >= 10 -> "$min min"
+        else -> "$min min $sec s"
+    }
+}
+
 /** Short text for a rule card: "Mon–Fri 22:00–07:00", "5 min a day", "3 opens a day"… */
 fun describeCondition(context: Context, condition: Condition): String = when (condition) {
     Condition.Always -> context.getString(R.string.always_blocked)

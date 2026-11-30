@@ -6,8 +6,10 @@ import java.time.LocalDateTime
 
 data class Slot<K>(val key: K, val date: LocalDate, val hour: Int)
 
-data class Totals(val seconds: Long = 0, val opens: Int = 0) {
-    operator fun plus(other: Totals) = Totals(seconds + other.seconds, opens + other.opens)
+/** Time is kept in milliseconds so frequent updates never lose the fractions of a second. */
+data class Totals(val millis: Long = 0, val opens: Int = 0) {
+    val seconds: Long get() = millis / 1000
+    operator fun plus(other: Totals) = Totals(millis + other.millis, opens + other.opens)
 }
 
 /**
@@ -19,10 +21,10 @@ data class Totals(val seconds: Long = 0, val opens: Int = 0) {
  * - Coming back to a key within [sessionGapSeconds] continues the same session (no new open).
  */
 class VisitCounter<K>(
-    private val sessionGapSeconds: Long = 30,
+    private val sessionGapSeconds: Long = 10,
     private val maxStepSeconds: Long = 90,
 ) {
-    private data class Session(val seconds: Long, val lastActive: LocalDateTime)
+    private data class Session(val millis: Long, val lastActive: LocalDateTime)
 
     private val slots = HashMap<Slot<K>, Totals>()
     private val dirty = HashSet<Slot<K>>()
@@ -32,18 +34,18 @@ class VisitCounter<K>(
 
     fun update(nowActive: Set<K>, now: LocalDateTime) {
         lastUpdate?.let { last ->
-            val elapsed = Duration.between(last, now).seconds
-            if (elapsed in 1..maxStepSeconds) {
+            val elapsed = Duration.between(last, now).toMillis()
+            if (elapsed in 1..maxStepSeconds * 1000) {
                 for (key in active) {
-                    add(Slot(key, last.toLocalDate(), last.hour), Totals(seconds = elapsed))
-                    sessions[key]?.let { sessions[key] = it.copy(seconds = it.seconds + elapsed) }
+                    add(Slot(key, last.toLocalDate(), last.hour), Totals(millis = elapsed))
+                    sessions[key]?.let { sessions[key] = it.copy(millis = it.millis + elapsed) }
                 }
             }
         }
         for (key in nowActive - active) {
             val session = sessions[key]
             if (session == null || Duration.between(session.lastActive, now).seconds > sessionGapSeconds) {
-                sessions[key] = Session(seconds = 0, lastActive = now)
+                sessions[key] = Session(millis = 0, lastActive = now)
                 add(Slot(key, now.toLocalDate(), now.hour), Totals(opens = 1))
             }
         }
@@ -63,7 +65,7 @@ class VisitCounter<K>(
     fun sessionSeconds(key: K, now: LocalDateTime): Long {
         val session = sessions[key] ?: return 0
         val ongoing = key in active || Duration.between(session.lastActive, now).seconds <= sessionGapSeconds
-        return if (ongoing) session.seconds else 0
+        return if (ongoing) session.millis / 1000 else 0
     }
 
     /** After a session limit: the next visit starts a new session. */

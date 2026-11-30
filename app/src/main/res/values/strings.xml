@@ -54,7 +54,12 @@
     <string name="unit_opens_per_day">opens per day</string>
     <string name="unit_min_per_session">min per session</string>
     <string name="unit_min_pause">min pause after</string>
-    <string name="limits_help">Blocked as soon as one limit is reached. Time in the app and on its websites counts together. Limits reset at midnight.</string>
+    <string name="limits_help">Blocked as soon as one limit is reached. Time in the app and on its websites counts together. Coming back within 10 seconds is the same open. Limits reset at midnight.</string>
+    <string name="tracker_budget_left">%1$s left today (of %2$d min)</string>
+    <string name="tracker_budget_done">Daily limit reached (%1$d min)</string>
+    <string name="tracker_opens_left">%1$d of %2$d opens left today</string>
+    <string name="tracker_session_left">%1$s left in this session</string>
+    <string name="tracker_pause_until">Pause until %1$s</string>
     <string name="cond_budget">%1$d min a day</string>
     <string name="cond_opens">%1$d opens a day</string>
     <string name="cond_session">%1$d min sessions, %2$d min pause</string>

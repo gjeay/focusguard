@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -35,10 +36,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.focusguard.R
 import app.focusguard.data.RuleRepository
+import app.focusguard.rules.Condition
 import app.focusguard.rules.Rule
 import app.focusguard.rules.RuleEngine
+import app.focusguard.rules.RuleUsage
+import app.focusguard.service.LiveUsage
 import app.focusguard.ui.describeCondition
 import app.focusguard.ui.describeUntil
+import app.focusguard.ui.formatDuration
+import app.focusguard.ui.formatTime
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDateTime
 import javax.inject.Inject
@@ -48,9 +54,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @HiltViewModel
-class RulesViewModel @Inject constructor(private val repository: RuleRepository) : ViewModel() {
+class RulesViewModel @Inject constructor(
+    private val repository: RuleRepository,
+    liveUsage: LiveUsage,
+) : ViewModel() {
     val rules: StateFlow<List<Rule>> = repository.observeRules()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Updated by the blocking service every few seconds. */
+    val usage: StateFlow<Map<Long, RuleUsage>> = liveUsage.usage
 
     fun setEnabled(id: Long, enabled: Boolean) {
         viewModelScope.launch { repository.setEnabled(id, enabled) }
@@ -66,6 +78,7 @@ fun HomeScreen(
     vm: RulesViewModel = hiltViewModel(),
 ) {
     val rules by vm.rules.collectAsStateWithLifecycle()
+    val usage by vm.usage.collectAsStateWithLifecycle()
     val now = LocalDateTime.now()
     Box(modifier.fillMaxSize()) {
         LazyColumn(
@@ -96,6 +109,7 @@ fun HomeScreen(
             items(rules, key = { it.id }) { rule ->
                 RuleCard(
                     rule = rule,
+                    usage = usage[rule.id] ?: RuleUsage(),
                     now = now,
                     onClick = { onEditRule(rule.id) },
                     onToggle = { vm.setEnabled(rule.id, it) },
@@ -112,9 +126,15 @@ fun HomeScreen(
 }
 
 @Composable
-private fun RuleCard(rule: Rule, now: LocalDateTime, onClick: () -> Unit, onToggle: (Boolean) -> Unit) {
+private fun RuleCard(
+    rule: Rule,
+    usage: RuleUsage,
+    now: LocalDateTime,
+    onClick: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+) {
     val context = LocalContext.current
-    val activeUntil = RuleEngine.activeUntil(rule, now)
+    val activeUntil = RuleEngine.activeUntil(rule, now, usage)
     val apps = rule.group.packages.size
     val sites = rule.group.domains.size
     val appsText = if (apps == 1) stringResource(R.string.rule_one_app) else stringResource(R.string.rule_n_apps, apps)
@@ -146,9 +166,66 @@ private fun RuleCard(rule: Rule, now: LocalDateTime, onClick: () -> Unit, onTogg
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                if (rule.enabled) Trackers(rule, usage, now)
             }
             Spacer(Modifier.width(12.dp))
             Switch(checked = rule.enabled, onCheckedChange = onToggle)
+        }
+    }
+}
+
+/** Live counters: time left today, opens left, session time left or pause. */
+@Composable
+private fun Trackers(rule: Rule, usage: RuleUsage, now: LocalDateTime) {
+    for (condition in rule.conditions) {
+        when (condition) {
+            is Condition.DailyBudget -> {
+                val total = condition.minutes * 60L
+                val left = total - usage.secondsToday
+                Tracker(
+                    text = if (left <= 0) {
+                        stringResource(R.string.tracker_budget_done, condition.minutes)
+                    } else {
+                        stringResource(R.string.tracker_budget_left, formatDuration(left), condition.minutes)
+                    },
+                    progress = usage.secondsToday.toFloat() / total,
+                )
+            }
+            is Condition.OpenLimit -> {
+                val left = (condition.maxOpens - usage.opensToday).coerceAtLeast(0)
+                Tracker(
+                    text = stringResource(R.string.tracker_opens_left, left, condition.maxOpens),
+                    progress = usage.opensToday.toFloat() / condition.maxOpens,
+                )
+            }
+            is Condition.SessionLimit -> {
+                val pause = usage.cooldownUntil?.takeIf { it > now }
+                when {
+                    pause != null -> Tracker(stringResource(R.string.tracker_pause_until, formatTime(pause.toLocalTime())), null)
+                    usage.inSession -> {
+                        val total = condition.maxMinutes * 60L
+                        Tracker(
+                            text = stringResource(R.string.tracker_session_left, formatDuration(total - usage.sessionSeconds)),
+                            progress = usage.sessionSeconds.toFloat() / total,
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun Tracker(text: String, progress: Float?) {
+    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(text, style = MaterialTheme.typography.bodySmall)
+        if (progress != null) {
+            LinearProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

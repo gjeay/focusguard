@@ -1,6 +1,7 @@
 package app.focusguard.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -60,6 +62,7 @@ class FocusAccessibilityService : AccessibilityService() {
     @Inject lateinit var repository: RuleRepository
     @Inject lateinit var usageRepository: UsageRepository
     @Inject lateinit var blocklist: BlocklistRepository
+    @Inject lateinit var liveUsage: LiveUsage
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var rules: List<Rule> = emptyList()
@@ -71,8 +74,8 @@ class FocusAccessibilityService : AccessibilityService() {
     /** Website open in the current browser, null outside browsers or when unknown. */
     private var currentHost: String? = null
     private var hostInAdultList = false
-    /** False while the screen is off or locked: nothing is counted then. */
-    private var userPresent = true
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
 
     /** Time per rule (app + its websites together): budgets, opens, sessions. */
     private val ruleTime = VisitCounter<Long>()
@@ -86,21 +89,16 @@ class FocusAccessibilityService : AccessibilityService() {
     private var lastUrlRead = 0L
     private var trailingUrlRead: Job? = null
 
+    /** Only to react at once; the real state is read in [userPresent] (some phones skip these broadcasts). */
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            when (intent.action) {
-                Intent.ACTION_SCREEN_OFF -> {
-                    userPresent = false
-                    tick()
-                    scope.launch { flushUsage() }
-                }
-                Intent.ACTION_USER_PRESENT -> {
-                    userPresent = true
-                    tick()
-                }
-            }
+            tick()
+            if (intent.action == Intent.ACTION_SCREEN_OFF) scope.launch { flushUsage() }
         }
     }
+
+    /** Screen on and unlocked: only then is time counted. */
+    private fun userPresent(): Boolean = power.isInteractive && !keyguard.isKeyguardLocked
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -135,7 +133,7 @@ class FocusAccessibilityService : AccessibilityService() {
         // Counting and schedules: every few seconds while the phone is in use, rarely otherwise.
         scope.launch {
             while (isActive) {
-                delay(if (userPresent) TICK_IN_USE_MS else TICK_IDLE_MS)
+                delay(if (userPresent()) TICK_IN_USE_MS else TICK_IDLE_MS)
                 tick()
             }
         }
@@ -154,6 +152,8 @@ class FocusAccessibilityService : AccessibilityService() {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 if (pkg in ignored) return
+                // Our own block screen also sends events: only FocusGuard's main screen means "FocusGuard is open".
+                if (pkg == packageName && event.className?.toString() != MainActivity::class.java.name) return
                 if (pkg != currentPackage) {
                     currentPackage = pkg
                     currentHost = null
@@ -227,7 +227,7 @@ class FocusAccessibilityService : AccessibilityService() {
     private fun tick() {
         if (!usageLoaded) return
         val now = LocalDateTime.now()
-        val pkg = currentPackage.takeIf { userPresent }
+        val pkg = currentPackage.takeIf { userPresent() }
         val host = currentHost.takeIf { pkg != null }
 
         val matching = if (pkg == null) {
@@ -253,6 +253,7 @@ class FocusAccessibilityService : AccessibilityService() {
         }
         if (block != null) overlay?.show(block, now) else overlay?.hide()
         if (block == null) warnIfAlmostOut(matching, now)
+        liveUsage.publish(rules.filter { it.hasTimeLimits }.associate { it.id to usageOf(it, now) })
     }
 
     private fun usageOf(rule: Rule, now: LocalDateTime): RuleUsage {
@@ -282,7 +283,7 @@ class FocusAccessibilityService : AccessibilityService() {
     private suspend fun loadTodayUsage() {
         val today = LocalDate.now()
         runCatching { usageRepository.forDay(today) }.getOrDefault(emptyList()).forEach { row ->
-            val totals = Totals(row.seconds, row.opens)
+            val totals = Totals(row.seconds * 1000, row.opens)
             if (row.kind == UsageRepository.KIND_RULE) {
                 row.item.toLongOrNull()?.let { ruleTime.restore(Slot(it, today, row.hour), totals) }
             } else {
@@ -340,7 +341,7 @@ class FocusAccessibilityService : AccessibilityService() {
     private fun ignoredPackages(): Set<String> {
         val keyboards = getSystemService(InputMethodManager::class.java)
             ?.enabledInputMethodList?.map { it.packageName }.orEmpty()
-        return setOf(packageName, "com.android.systemui") + keyboards
+        return setOf("com.android.systemui") + keyboards
     }
 
     override fun onInterrupt() = Unit
@@ -357,7 +358,7 @@ class FocusAccessibilityService : AccessibilityService() {
     private companion object {
         const val TAG = "FocusGuard"
         const val TICK_IN_USE_MS = 5_000L
-        const val TICK_IDLE_MS = 60_000L
+        const val TICK_IDLE_MS = 15_000L
         const val FLUSH_EVERY_MS = 30_000L
         const val URL_MIN_GAP_MS = 150L
         const val WARN_AT_SECONDS = 60L
