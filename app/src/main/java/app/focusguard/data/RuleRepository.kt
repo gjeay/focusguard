@@ -28,7 +28,7 @@ private const val KIND_ALWAYS = "ALWAYS"
 private const val KIND_LIMITS = "LIMITS"
 
 internal fun RuleEntity.toRule(): Rule {
-    val conditions = if (kind == KIND_ALWAYS) {
+    val conditions: List<Condition> = if (kind == KIND_ALWAYS) {
         listOf(Condition.Always)
     } else {
         buildList {
