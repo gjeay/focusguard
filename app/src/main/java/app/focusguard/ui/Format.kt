@@ -1,0 +1,47 @@
+package app.focusguard.ui
+
+import android.content.Context
+import app.focusguard.R
+import app.focusguard.rules.Condition
+import java.time.DayOfWeek
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+// The UI is in English, whatever the phone language.
+private val HOURS = DateTimeFormatter.ofPattern("HH:mm")
+private val WEEKDAYS = DayOfWeek.values().toSet() - DayOfWeek.SATURDAY - DayOfWeek.SUNDAY
+private val WEEKEND = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+
+fun formatTime(time: java.time.LocalTime): String = time.format(HOURS)
+
+fun describeCondition(context: Context, condition: Condition): String = when (condition) {
+    Condition.Always -> context.getString(R.string.always_blocked)
+    is Condition.Schedule ->
+        "${describeDays(context, condition.days)} · ${formatTime(condition.start)}–${formatTime(condition.end)}"
+}
+
+fun describeDays(context: Context, days: Set<DayOfWeek>): String = when {
+    days.size == 7 -> context.getString(R.string.days_every_day)
+    days == WEEKDAYS -> context.getString(R.string.days_weekdays)
+    days == WEEKEND -> context.getString(R.string.days_weekend)
+    else -> DayOfWeek.values().filter { it in days }
+        .joinToString(", ") { it.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
+}
+
+/** "Unlocks at 07:00", "Unlocks tomorrow at 07:00", or "Always blocked". */
+fun describeUntil(context: Context, until: LocalDateTime, now: LocalDateTime): String {
+    if (until == LocalDateTime.MAX) return context.getString(R.string.always_blocked)
+    val time = formatTime(until.toLocalTime())
+    return when (ChronoUnit.DAYS.between(now.toLocalDate(), until.toLocalDate())) {
+        0L -> context.getString(R.string.until_today, time)
+        1L -> context.getString(R.string.until_tomorrow, time)
+        else -> context.getString(
+            R.string.until_day,
+            until.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH),
+            time,
+        )
+    }
+}

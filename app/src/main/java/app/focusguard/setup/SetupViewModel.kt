@@ -28,6 +28,14 @@ class SetupViewModel @Inject constructor(
     }
 
     private fun computeSteps(): List<SetupStep> = listOf(
+        // Cannot be read directly; once accessibility is on, it was necessarily allowed.
+        SetupStep(
+            StepId.RESTRICTED,
+            R.string.step_restricted_title,
+            R.string.step_restricted_help,
+            prefs.isConfirmed(StepId.RESTRICTED) || checker.isAccessibilityEnabled(),
+            manual = true,
+        ),
         SetupStep(
             StepId.ACCESSIBILITY,
             R.string.step_accessibility_title,

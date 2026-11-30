@@ -7,8 +7,10 @@
     <string name="setup_progress">%1$d of %2$d done</string>
     <string name="setup_continue">Continue</string>
 
+    <string name="step_restricted_title">Allow restricted settings</string>
+    <string name="step_restricted_help">Android blocks accessibility for apps downloaded outside the Play Store. Unlock it once:\n1. Tap Open (App info). You can also go through Settings → Apps → App management → FocusGuard.\n2. Tap ⋮ at the top right → Allow restricted settings, and confirm with your PIN or fingerprint.\n3. Come back and tap I did it.\nNo ⋮ option? Try the Accessibility step below once (Android will refuse), then come back here.</string>
     <string name="step_accessibility_title">Accessibility service</string>
-    <string name="step_accessibility_help">Lets FocusGuard see which app is open and block it.\n1. Tap Open, choose FocusGuard and turn it on.\n2. If Android says “Restricted setting”, tap App info, then ⋮ (top right) → Allow restricted settings.\n3. Tap Open again and turn it on.</string>
+    <string name="step_accessibility_help">Lets FocusGuard see which app is open and block it. Tap Open → FocusGuard → turn it on → Allow.</string>
     <string name="step_usage_title">Usage access</string>
     <string name="step_usage_help">Lets FocusGuard count your screen time. Tap Open and allow FocusGuard.</string>
     <string name="step_battery_title">Battery: unrestricted</string>
@@ -21,11 +23,43 @@
     <string name="status_done">Done</string>
     <string name="status_missing">Missing</string>
     <string name="action_open">Open</string>
-    <string name="action_app_info">App info</string>
     <string name="action_confirm">I did it</string>
     <string name="action_undo">Mark as not done</string>
 
-    <string name="home_ready_title">You’re all set</string>
-    <string name="home_ready_body">Setup is complete. Blocking rules arrive in the next update.</string>
     <string name="health_check">Health check</string>
+    <string name="home_empty_title">No rules yet</string>
+    <string name="home_empty_body">Tap New rule to block an app, all the time or on a schedule.</string>
+    <string name="new_rule">New rule</string>
+    <string name="edit_rule">Edit rule</string>
+    <string name="rule_one_app">1 app</string>
+    <string name="rule_n_apps">%1$d apps</string>
+    <string name="blocking_now">Blocking now</string>
+
+    <string name="cancel">Cancel</string>
+    <string name="rule_name">Name</string>
+    <string name="rule_name_hint">e.g. Social media</string>
+    <string name="section_apps">Apps</string>
+    <string name="choose_apps">Choose apps</string>
+    <string name="change_apps">Change apps (%1$d)</string>
+    <string name="search_apps">Search apps</string>
+    <string name="done_count">Done (%1$d)</string>
+    <string name="section_when">When is it blocked?</string>
+    <string name="when_always">Always</string>
+    <string name="when_schedule">On a schedule</string>
+    <string name="time_from">From %1$s</string>
+    <string name="time_to">To %1$s</string>
+    <string name="ends_next_day">Ends the next day.</string>
+    <string name="all_day">All day.</string>
+    <string name="save">Save</string>
+    <string name="delete_rule">Delete rule</string>
+
+    <string name="always_blocked">Always blocked</string>
+    <string name="days_every_day">Every day</string>
+    <string name="days_weekdays">Mon–Fri</string>
+    <string name="days_weekend">Weekends</string>
+    <string name="until_today">Unlocks at %1$s</string>
+    <string name="until_tomorrow">Unlocks tomorrow at %1$s</string>
+    <string name="until_day">Unlocks %1$s at %2$s</string>
+    <string name="block_title">%1$s is blocked</string>
+    <string name="block_go_home">Go home</string>
 </resources>

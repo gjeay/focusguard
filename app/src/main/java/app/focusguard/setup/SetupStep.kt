@@ -2,7 +2,7 @@ package app.focusguard.setup
 
 import androidx.annotation.StringRes
 
-enum class StepId { ACCESSIBILITY, USAGE_ACCESS, BATTERY, AUTO_LAUNCH, NOTIFICATIONS }
+enum class StepId { RESTRICTED, ACCESSIBILITY, USAGE_ACCESS, BATTERY, AUTO_LAUNCH, NOTIFICATIONS }
 
 data class SetupStep(
     val id: StepId,

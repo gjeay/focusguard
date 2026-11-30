@@ -12,6 +12,7 @@ object SetupIntents {
     fun forStep(context: Context, id: StepId): List<Intent> {
         val pkg = packageUri(context)
         return when (id) {
+            StepId.RESTRICTED -> listOf(appInfo(context))
             StepId.ACCESSIBILITY -> listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             StepId.USAGE_ACCESS -> listOf(
                 Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, pkg),

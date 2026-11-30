@@ -33,7 +33,6 @@ import app.focusguard.R
 fun SetupScreen(
     steps: List<SetupStep>,
     onOpen: (StepId) -> Unit,
-    onOpenAppInfo: () -> Unit,
     onConfirm: (StepId, Boolean) -> Unit,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
@@ -55,7 +54,7 @@ fun SetupScreen(
             }
         }
         items(steps, key = { it.id }) { step ->
-            StepCard(step, onOpen, onOpenAppInfo, onConfirm)
+            StepCard(step, onOpen, onConfirm)
         }
         if (doneCount == steps.size) {
             item {
@@ -71,7 +70,6 @@ fun SetupScreen(
 private fun StepCard(
     step: SetupStep,
     onOpen: (StepId) -> Unit,
-    onOpenAppInfo: () -> Unit,
     onConfirm: (StepId, Boolean) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -89,9 +87,6 @@ private fun StepCard(
                 Text(stringResource(step.help), style = MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { onOpen(step.id) }) { Text(stringResource(R.string.action_open)) }
-                    if (step.id == StepId.ACCESSIBILITY) {
-                        OutlinedButton(onClick = onOpenAppInfo) { Text(stringResource(R.string.action_app_info)) }
-                    }
                     if (step.manual) {
                         OutlinedButton(onClick = { onConfirm(step.id, true) }) { Text(stringResource(R.string.action_confirm)) }
                     }

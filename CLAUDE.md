@@ -81,6 +81,8 @@ Include a "Health check" screen that shows which permissions are missing.
 5. **M5**: Local analytics dashboard.
 6. **M6**: Backend upload, AI classification, weekly/monthly reviews.
 
+Status: M1 done and installed on the OnePlus (2026-11-30). M2 built 2026-11-30: rules in Room (one target group of apps + `ALWAYS` or `SCHEDULE`), pure rule engine with unit tests (`app/src/test`), block overlay from the accessibility service (re-checks every 30 s for schedules). The foreground service with persistent notification is deferred to M4 (needed for reliable time counting).
+
 ## Conventions
 - Kotlin, MVVM, Hilt for dependency injection, Room, Coroutines/Flow.
 - Keep the rule engine as pure Kotlin with unit tests (it is the core logic: test budgets, resets, schedules across midnight, combined app + web usage).

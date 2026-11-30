@@ -11,6 +11,15 @@
     <!-- Lets the setup screen open the "unrestricted battery" dialog directly. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Android 11+ hides other apps by default: this lets the rule editor list launchable apps
+         (no QUERY_ALL_PACKAGES needed). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".FocusGuardApp"
         android:allowBackup="false"
