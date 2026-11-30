@@ -47,4 +47,8 @@ class PermissionChecker @Inject constructor(
 
     fun areNotificationsEnabled(): Boolean =
         NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    /** "Notification access": needed to see which app is playing audio (background listening). */
+    fun hasMediaAccess(): Boolean =
+        context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
 }

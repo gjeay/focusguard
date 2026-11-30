@@ -10,6 +10,8 @@ object KnownSites {
         "com.twitter.android" to setOf("x.com", "twitter.com"),
         "com.reddit.frontpage" to setOf("reddit.com"),
         "com.google.android.youtube" to setOf("youtube.com", "youtu.be"),
+        "app.revanced.android.youtube" to setOf("youtube.com", "youtu.be"),
+        "app.rvx.android.youtube" to setOf("youtube.com", "youtu.be"),
         "com.snapchat.android" to setOf("snapchat.com"),
         "com.pinterest" to setOf("pinterest.com"),
         "com.linkedin.android" to setOf("linkedin.com"),

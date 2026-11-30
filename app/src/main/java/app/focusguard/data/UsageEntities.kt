@@ -10,8 +10,9 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * Foreground time and opens for one hour of one day.
- * kind "rule" (item = rule id, app + websites together, used for budgets),
- * "app" (item = package name) or "web" (item = domain), used for the analytics.
+ * kind "rule" (item = rule id, app + websites together, used for budgets), "rulebg" (same, background use),
+ * "app" (item = package name), "web" (item = domain) or "bg" (item = package name, background use:
+ * audio or mini player while the app is not on screen), used for the analytics.
  */
 @Entity(tableName = "usage_slots", primaryKeys = ["kind", "item", "day", "hour"])
 data class UsageSlotEntity(
@@ -32,8 +33,8 @@ interface UsageDao {
     @Query("SELECT * FROM usage_slots WHERE day = :day")
     suspend fun forDay(day: String): List<UsageSlotEntity>
 
-    /** Apps and websites (not rules) between two ISO dates, live: updates when the service saves. */
-    @Query("SELECT * FROM usage_slots WHERE kind != 'rule' AND day >= :from AND day <= :to")
+    /** Apps, websites and background use (not rules) between two ISO dates, live: updates when the service saves. */
+    @Query("SELECT * FROM usage_slots WHERE kind IN ('app', 'web', 'bg') AND day >= :from AND day <= :to")
     fun observeItems(from: String, to: String): Flow<List<UsageSlotEntity>>
 }
 

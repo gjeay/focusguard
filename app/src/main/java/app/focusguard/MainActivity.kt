@@ -19,6 +19,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.stringResource
+import app.focusguard.stats.BackgroundAppsScreen
 import app.focusguard.stats.StatsScreen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
 private sealed interface Screen {
     data object Home : Screen
     data object Stats : Screen
+    data object BackgroundApps : Screen
     data object Setup : Screen
     /** ruleId 0 = new rule. */
     data class Editor(val ruleId: Long) : Screen
@@ -125,7 +127,11 @@ private fun AppRoot(setupVm: SetupViewModel = hiltViewModel()) {
             )
             Screen.Stats -> {
                 BackHandler { screen = Screen.Home }
-                StatsScreen(modifier = modifier)
+                StatsScreen(onOpenBackgroundApps = { screen = Screen.BackgroundApps }, modifier = modifier)
+            }
+            Screen.BackgroundApps -> {
+                BackHandler { screen = Screen.Stats }
+                BackgroundAppsScreen(onDone = { screen = Screen.Stats }, modifier = modifier)
             }
             Screen.Home -> HomeScreen(
                 onHealthCheck = { screen = Screen.Setup },

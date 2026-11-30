@@ -22,7 +22,11 @@ class UsageRepository @Inject constructor(
         dao.observeItems(from.toString(), to.toString()).map { list ->
             list.mapNotNull { row ->
                 val date = runCatching { LocalDate.parse(row.day) }.getOrNull() ?: return@mapNotNull null
-                UsageRow("${row.kind}:${row.item}", date, row.hour, row.seconds, row.opens)
+                if (row.kind == KIND_BACKGROUND) {
+                    UsageRow("app:${row.item}", date, row.hour, row.seconds, 0, background = true)
+                } else {
+                    UsageRow("${row.kind}:${row.item}", date, row.hour, row.seconds, row.opens)
+                }
             }
         }
 
@@ -37,6 +41,8 @@ class UsageRepository @Inject constructor(
 
     companion object {
         const val KIND_RULE = "rule"
+        const val KIND_RULE_BACKGROUND = "rulebg"
+        const val KIND_BACKGROUND = "bg"
         const val KIND_APP = "app"
         const val KIND_WEB = "web"
     }

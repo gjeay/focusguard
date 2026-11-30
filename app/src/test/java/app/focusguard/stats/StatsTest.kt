@@ -20,6 +20,26 @@ class StatsTest {
     }
 
     @Test
+    fun `background use is kept apart from screen time`() {
+        val rows = listOf(
+            UsageRow("app:yt", monday, 9, 600, 2),
+            UsageRow("app:yt", monday, 9, 1200, 0, background = true),
+            UsageRow("app:spotify", monday, 22, 2000, 0, background = true),
+        )
+        val s = StatsCalculator.compute(rows, monday, monday, { Category.DISTRACTING })
+        assertEquals(600L, s.totalSeconds)
+        assertEquals(3200L, s.totalBackgroundSeconds)
+        assertEquals(listOf("app:spotify", "app:yt"), s.items.map { it.key }) // 2000 vs 600 + 1200
+        val yt = s.items.first { it.key == "app:yt" }
+        assertEquals(600L, yt.seconds)
+        assertEquals(1200L, yt.backgroundSeconds)
+        assertEquals(2, yt.opens)
+        assertEquals(600L, s.byHourCategory[9][Category.DISTRACTING])
+        assertEquals(1200L, s.byHourBackground[9][Category.DISTRACTING])
+        assertEquals(600L, s.byDay[0].second)
+    }
+
+    @Test
     fun `trend of one app`() {
         val today = LocalDate.of(2026, 12, 3) // Thursday
         val rows = listOf(

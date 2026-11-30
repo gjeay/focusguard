@@ -54,7 +54,7 @@
     <string name="unit_opens_per_day">opens per day</string>
     <string name="unit_min_per_session">min per session</string>
     <string name="unit_min_pause">min pause after</string>
-    <string name="limits_help">Blocked as soon as one limit is reached. Time in the app and on its websites counts together. Coming back within 10 seconds is the same open. Limits reset at midnight.</string>
+    <string name="limits_help">Blocked as soon as one limit is reached. Time in the app and on its websites counts together. Coming back within 10 seconds is the same open. The daily limit also counts background use (audio, mini player) for apps where it is on. Limits reset at midnight.</string>
     <string name="tracker_budget_left">%1$s left today (of %2$d min)</string>
     <string name="tracker_budget_done">Daily limit reached (%1$d min)</string>
     <string name="tracker_opens_left">%1$d of %2$d opens left today</string>
@@ -68,7 +68,18 @@
     <string name="reason_opens">All %1$d opens used today</string>
     <string name="reason_session">%1$d min session reached, time for a break</string>
     <string name="warning_one_minute">1 minute left on %1$s</string>
-    <string name="pip_paused">%1$s is blocked: the mini player was paused</string>
+    <string name="background_paused">%1$s is blocked: playback was paused</string>
+
+    <string name="step_media_title">Notification access (background listening)</string>
+    <string name="step_media_help">Lets FocusGuard see which app is playing music, a podcast or a video in the background, so that time counts too. FocusGuard never reads your notifications. Tap Open and turn on FocusGuard.</string>
+    <string name="background_apps">Background apps</string>
+    <string name="background_apps_help">Count the time an app plays audio or shows a mini player while it is not on screen, even with the screen off. Never counted twice when the app is also on screen. Navigation apps like Waze stay off.</string>
+    <string name="background_count">Count background use</string>
+    <string name="background_count_help">Audio or mini player while not on screen, screen on or off.</string>
+    <string name="done">Done</string>
+    <string name="stats_background_total">+ %1$s in background (audio, mini player)</string>
+    <string name="stats_item_background">%1$s in background</string>
+    <string name="stats_lighter_background">Lighter part of a column = background use.</string>
 
     <string name="adult_list_title">Adult websites list</string>
     <string name="adult_list_short">adult list</string>
@@ -109,7 +120,7 @@
     <string name="trend_avg_day">Average per day</string>
     <string name="trend_this_month">This month</string>
     <string name="trend_last_month">Last month (%1$s)</string>
-    <string name="trend_based_on">Averages based on the last %1$d days counted (up to 28).</string>
+    <string name="trend_based_on">Screen and background use together. Averages based on the last %1$d days counted (up to 28).</string>
     <string name="stats_footer">Counted on this phone only, while the screen is on and unlocked. Home screen and FocusGuard are not counted. Updates every 30 seconds.</string>
     <string name="cat_distracting">Distracting</string>
     <string name="cat_neutral">Neutral</string>

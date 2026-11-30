@@ -67,5 +67,11 @@ class SetupViewModel @Inject constructor(
             R.string.step_notifications_help,
             checker.areNotificationsEnabled(),
         ),
+        SetupStep(
+            StepId.MEDIA_ACCESS,
+            R.string.step_media_title,
+            R.string.step_media_help,
+            checker.hasMediaAccess(),
+        ),
     )
 }

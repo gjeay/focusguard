@@ -29,6 +29,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,17 +55,31 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
-fun StatsScreen(modifier: Modifier = Modifier, vm: StatsViewModel = hiltViewModel()) {
+fun StatsScreen(
+    onOpenBackgroundApps: () -> Unit,
+    modifier: Modifier = Modifier,
+    vm: StatsViewModel = hiltViewModel(),
+) {
     val ui by vm.stats.collectAsStateWithLifecycle()
     val period by vm.period.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
+    val backgroundOverrides by vm.backgroundOverrides.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { Text(stringResource(R.string.stats_title), style = MaterialTheme.typography.headlineSmall) }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.stats_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onOpenBackgroundApps) { Text(stringResource(R.string.background_apps)) }
+            }
+        }
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
@@ -100,7 +115,7 @@ fun StatsScreen(modifier: Modifier = Modifier, vm: StatsViewModel = hiltViewMode
         val selectedKey = current.selectedKey
         val trend = current.trend
         if (selectedKey != null && trend != null) {
-            item { SelectedCard(selectedKey, trend, vm) }
+            item { SelectedCard(selectedKey, trend, backgroundOverrides, vm) }
         }
         item { TotalCard(current.summary, showSplit = selectedKey == null && current.filter == null) }
         item { ChartCard(current) }
@@ -182,8 +197,9 @@ private fun ItemIcon(name: String, info: AppInfo?, size: Int = 36) {
 }
 
 @Composable
-private fun SelectedCard(key: String, trend: ItemTrend, vm: StatsViewModel) {
+private fun SelectedCard(key: String, trend: ItemTrend, backgroundOverrides: Map<String, Boolean>, vm: StatsViewModel) {
     val (label, info) = rememberItemInfo(key, vm)
+    val packageName = key.takeIf { it.startsWith("app:") }?.removePrefix("app:")
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -214,6 +230,22 @@ private fun SelectedCard(key: String, trend: ItemTrend, vm: StatsViewModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (packageName != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.background_count), style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            stringResource(R.string.background_count_help),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = vm.isBackgroundCounted(packageName, backgroundOverrides),
+                        onCheckedChange = { vm.setBackgroundCounted(packageName, it) },
+                    )
+                }
+            }
         }
     }
 }
@@ -237,6 +269,12 @@ private fun TotalCard(s: StatsSummary, showSplit: Boolean) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (s.totalBackgroundSeconds > 0) {
+                Text(
+                    stringResource(R.string.stats_background_total, formatHours(s.totalBackgroundSeconds)),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             if (showSplit) CategorySplit(s)
         }
     }
@@ -270,8 +308,12 @@ private fun CategorySplit(s: StatsSummary) {
 @Composable
 private fun ChartCard(ui: StatsUi) {
     val byDay = ui.period != Period.TODAY
-    val values = if (byDay) ui.summary.byDay.map { it.second } else ui.summary.byHour
     val stacks = if (byDay) ui.summary.byDayCategory else ui.summary.byHourCategory
+    val backgroundStacks = if (byDay) ui.summary.byDayBackground else ui.summary.byHourBackground
+    // Column height = screen + background, so both share one scale.
+    val values = stacks.indices.map { i ->
+        stacks[i].values.sum() + backgroundStacks.getOrNull(i).orEmpty().values.sum()
+    }
     val baseColor = MaterialTheme.colorScheme.surfaceVariant
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -294,6 +336,15 @@ private fun ChartCard(ui: StatsUi) {
                         val h = size.height * part / max
                         top -= h
                         drawRect(categoryColor(c), Offset(x, top), Size(slot * 0.7f, h))
+                    }
+                    // Background use on top, same colours but lighter.
+                    val bgParts = backgroundStacks.getOrNull(i).orEmpty()
+                    for (c in STACK_ORDER) {
+                        val part = bgParts[c] ?: 0L
+                        if (part <= 0) continue
+                        val h = size.height * part / max
+                        top -= h
+                        drawRect(categoryColor(c).copy(alpha = 0.35f), Offset(x, top), Size(slot * 0.7f, h))
                     }
                 }
             }
@@ -328,6 +379,11 @@ private fun ChartCard(ui: StatsUi) {
                     }
                 }
             }
+            Text(
+                stringResource(R.string.stats_lighter_background),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -350,8 +406,14 @@ private fun ItemRow(item: ItemStat, selected: Boolean, vm: StatsViewModel) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            val line = stringResource(R.string.stats_item_line, formatHours(item.seconds), item.opens)
+            val bgText = if (item.backgroundSeconds > 0) {
+                " · " + stringResource(R.string.stats_item_background, formatHours(item.backgroundSeconds))
+            } else {
+                ""
+            }
             Text(
-                stringResource(R.string.stats_item_line, formatHours(item.seconds), item.opens),
+                line + bgText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

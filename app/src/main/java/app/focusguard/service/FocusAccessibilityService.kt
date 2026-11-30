@@ -6,11 +6,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -25,6 +29,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.focusguard.MainActivity
 import app.focusguard.R
+import app.focusguard.data.BackgroundApps
 import app.focusguard.data.BlocklistRepository
 import app.focusguard.data.RuleRepository
 import app.focusguard.data.UsageRepository
@@ -66,6 +71,7 @@ class FocusAccessibilityService : AccessibilityService() {
     @Inject lateinit var usageRepository: UsageRepository
     @Inject lateinit var blocklist: BlocklistRepository
     @Inject lateinit var liveUsage: LiveUsage
+    @Inject lateinit var backgroundApps: BackgroundApps
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var rules: List<Rule> = emptyList()
@@ -78,7 +84,7 @@ class FocusAccessibilityService : AccessibilityService() {
     private var lastEventPackage: String? = null
     /** App shown in a picture-in-picture window (mini player), if any. */
     private var pipPackage: String? = null
-    private var lastPipPause = 0L
+    private val lastPause = HashMap<String, Long>()
     /** Website open in the current browser, null outside browsers or when unknown. */
     private var currentHost: String? = null
     private var hostInAdultList = false
@@ -89,6 +95,12 @@ class FocusAccessibilityService : AccessibilityService() {
     private val ruleTime = VisitCounter<Long>()
     /** Time per app ("app:<package>") or website ("web:<domain>"): analytics. */
     private val itemTime = VisitCounter<String>()
+    /**
+     * Background use (audio or mini player, app not on screen), per rule and per app. Counted with the
+     * screen off too, so longer gaps between updates are accepted (the phone may sleep between them).
+     */
+    private val ruleBackground = VisitCounter<Long>(maxStepSeconds = BACKGROUND_MAX_STEP_S)
+    private val backgroundTime = VisitCounter<String>(maxStepSeconds = BACKGROUND_MAX_STEP_S)
     private var usageLoaded = false
     /** Rules blocking what is in front: time on the block screen is not counted. */
     private var blockedRuleIds: Set<Long> = emptySet()
@@ -280,55 +292,88 @@ class FocusAccessibilityService : AccessibilityService() {
         val present = userPresent()
         val pkg = currentPackage.takeIf { present }
         val host = currentHost.takeIf { pkg != null }
-        // A mini player of another app counts as used too (watching a video in picture-in-picture).
-        val pip = pipPackage.takeIf { present && it != pkg }
+
+        // Background use: audio playing (screen on or off) or a mini player, only for apps where it
+        // counts, and never for the app already on screen (no double counting).
+        val playing = playingControllers()
+        val background = (playing.keys + setOfNotNull(pipPackage.takeIf { present }))
+            .filter { it != pkg && it !in ignored && backgroundApps.isCounted(it) }
+            .toSet()
 
         val matching = if (pkg == null) emptySet() else matchingRules(pkg, host, hostInAdultList)
-        val matchingPip = if (pip == null) emptySet() else matchingRules(pip, null, false)
-        ruleTime.update((matching + matchingPip) - blockedRuleIds, now)
+        val bgMatchingByApp = background.associateWith { matchingRules(it, null, false) }
+        val bgMatching = bgMatchingByApp.values.flatten().toSet()
+        ruleTime.update(matching - blockedRuleIds, now)
+        ruleBackground.update(bgMatching - matching - blockedRuleIds, now)
+
         val item = when {
             pkg == null || blockedRuleIds.any { it in matching } -> null
             host != null -> "web:$host"
             else -> "app:$pkg"
         }
-        val pipItem = pip?.takeIf { blockedRuleIds.none { it in matchingPip } }?.let { "app:$it" }
-        itemTime.update(setOfNotNull(item, pipItem), now)
+        itemTime.update(setOfNotNull(item), now)
+        backgroundTime.update(
+            background.filter { app -> bgMatchingByApp.getValue(app).none { it in blockedRuleIds } }.toSet(),
+            now,
+        )
 
         val block = if (pkg == null) null else RuleEngine.blockFor(pkg, host, now, rules, hostInAdultList) { usageOf(it, now) }
-        val pipBlock = if (pip == null) null else RuleEngine.blockFor(pip, null, now, rules) { usageOf(it, now) }
-        blockedRuleIds = (if (block != null) matching else emptySet()) + (if (pipBlock != null) matchingPip else emptySet())
+        val bgBlocks = background.mapNotNull { app ->
+            RuleEngine.blockFor(app, null, now, rules) { usageOf(it, now) }?.let { app to it }
+        }
+        blockedRuleIds = (if (block != null) matching else emptySet()) +
+            bgBlocks.flatMap { (app, _) -> bgMatchingByApp.getValue(app) }
 
-        for (b in listOfNotNull(block, pipBlock)) {
+        for (b in listOfNotNull(block) + bgBlocks.map { it.second }) {
             if (b.reason is Condition.SessionLimit && cooldowns.get(b.rule.id)?.isAfter(now) != true) {
                 cooldowns.set(b.rule.id, b.until)
                 ruleTime.endSession(b.rule.id)
             }
         }
         if (block != null) overlay?.show(block, now) else overlay?.hide()
-        // The block screen cannot cover a mini player usefully: pause its video or music instead.
-        if (pipBlock != null) pausePictureInPicture(pipBlock.rule.name)
-        if (block == null) warnIfAlmostOut(matching + matchingPip, now)
+        // A background player cannot be covered by the block screen: pause it instead.
+        bgBlocks.forEach { (app, b) -> pauseApp(app, b.rule.name, playing[app]) }
+        if (block == null) warnIfAlmostOut(matching + bgMatching, now)
         liveUsage.publish(rules.filter { it.hasTimeLimits }.associate { it.id to usageOf(it, now) })
     }
 
     private fun matchingRules(pkg: String, host: String?, inAdultList: Boolean): Set<Long> =
         rules.filter { it.enabled && RuleEngine.matches(it, pkg, host, inAdultList) }.map { it.id }.toSet()
 
-    /** Sends "pause" to the app playing media (no extra permission needed), at most every 10 s. */
-    private fun pausePictureInPicture(ruleName: String) {
+    /** Apps whose media player is playing right now. Empty without "Notification access". */
+    private fun playingControllers(): Map<String, MediaController> = try {
+        getSystemService(MediaSessionManager::class.java)
+            .getActiveSessions(ComponentName(this, MediaListenerService::class.java))
+            .filter { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            .associateBy { it.packageName }
+    } catch (e: SecurityException) {
+        emptyMap()
+    }
+
+    /** Pauses that app's own player (at most every 10 s). Apps with no player (Waze…) are left alone. */
+    private fun pauseApp(app: String, ruleName: String, controller: MediaController?) {
         val nowMs = SystemClock.uptimeMillis()
-        if (nowMs - lastPipPause < PIP_PAUSE_EVERY_MS) return
-        lastPipPause = nowMs
-        val audio = getSystemService(AudioManager::class.java) ?: return
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
-        Toast.makeText(this, getString(R.string.pip_paused, ruleName), Toast.LENGTH_LONG).show()
+        if (nowMs - (lastPause[app] ?: 0L) < PAUSE_EVERY_MS) return
+        lastPause[app] = nowMs
+        if (controller != null) {
+            controller.transportControls.pause()
+        } else if (app == pipPackage) {
+            // Mini player without "Notification access": send "pause" to whatever is playing.
+            val audio = getSystemService(AudioManager::class.java) ?: return
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
+        } else {
+            return
+        }
+        Toast.makeText(this, getString(R.string.background_paused, ruleName), Toast.LENGTH_LONG).show()
     }
 
     private fun usageOf(rule: Rule, now: LocalDateTime): RuleUsage {
         val today = ruleTime.dayTotals(rule.id, now.toLocalDate())
+        val background = ruleBackground.dayTotals(rule.id, now.toLocalDate())
         return RuleUsage(
-            secondsToday = today.seconds,
+            // Daily limits count screen and background use; opens and sessions count the screen only.
+            secondsToday = today.seconds + background.seconds,
             opensToday = today.opens,
             sessionSeconds = ruleTime.sessionSeconds(rule.id, now),
             inSession = ruleTime.isActive(rule.id),
@@ -353,10 +398,14 @@ class FocusAccessibilityService : AccessibilityService() {
         val today = LocalDate.now()
         runCatching { usageRepository.forDay(today) }.getOrDefault(emptyList()).forEach { row ->
             val totals = Totals(row.seconds * 1000, row.opens)
-            if (row.kind == UsageRepository.KIND_RULE) {
-                row.item.toLongOrNull()?.let { ruleTime.restore(Slot(it, today, row.hour), totals) }
-            } else {
-                itemTime.restore(Slot("${row.kind}:${row.item}", today, row.hour), totals)
+            when (row.kind) {
+                UsageRepository.KIND_RULE ->
+                    row.item.toLongOrNull()?.let { ruleTime.restore(Slot(it, today, row.hour), totals) }
+                UsageRepository.KIND_RULE_BACKGROUND ->
+                    row.item.toLongOrNull()?.let { ruleBackground.restore(Slot(it, today, row.hour), totals) }
+                UsageRepository.KIND_BACKGROUND ->
+                    backgroundTime.restore(Slot(row.item, today, row.hour), totals)
+                else -> itemTime.restore(Slot("${row.kind}:${row.item}", today, row.hour), totals)
             }
         }
     }
@@ -364,14 +413,20 @@ class FocusAccessibilityService : AccessibilityService() {
     private suspend fun flushUsage() {
         val rows = ruleTime.takeDirty().map { (slot, t) ->
             UsageSlotEntity(UsageRepository.KIND_RULE, slot.key.toString(), slot.date.toString(), slot.hour, t.seconds, t.opens)
+        } + ruleBackground.takeDirty().map { (slot, t) ->
+            UsageSlotEntity(UsageRepository.KIND_RULE_BACKGROUND, slot.key.toString(), slot.date.toString(), slot.hour, t.seconds, t.opens)
         } + itemTime.takeDirty().map { (slot, t) ->
             val (kind, item) = slot.key.split(":", limit = 2)
             UsageSlotEntity(kind, item, slot.date.toString(), slot.hour, t.seconds, t.opens)
+        } + backgroundTime.takeDirty().map { (slot, t) ->
+            UsageSlotEntity(UsageRepository.KIND_BACKGROUND, slot.key, slot.date.toString(), slot.hour, t.seconds, t.opens)
         }
         if (rows.isNotEmpty()) runCatching { usageRepository.save(rows) }
         val yesterday = LocalDate.now().minusDays(1)
         ruleTime.forgetBefore(yesterday)
+        ruleBackground.forgetBefore(yesterday)
         itemTime.forgetBefore(yesterday)
+        backgroundTime.forgetBefore(yesterday)
     }
 
     /** Persistent notification: makes OxygenOS much less likely to stop FocusGuard. */
@@ -431,7 +486,8 @@ class FocusAccessibilityService : AccessibilityService() {
         const val FLUSH_EVERY_MS = 30_000L
         const val URL_MIN_GAP_MS = 150L
         const val WARN_AT_SECONDS = 60L
-        const val PIP_PAUSE_EVERY_MS = 10_000L
+        const val PAUSE_EVERY_MS = 10_000L
+        const val BACKGROUND_MAX_STEP_S = 900L
         const val CHANNEL_ID = "status"
         const val NOTIFICATION_ID = 1
     }

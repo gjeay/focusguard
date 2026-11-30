@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.focusguard.apps.AppCatalog
 import app.focusguard.apps.AppInfo
+import app.focusguard.data.BackgroundApps
 import app.focusguard.data.UsageRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.DayOfWeek
@@ -36,7 +37,16 @@ data class StatsUi(
 class StatsViewModel @Inject constructor(
     private val usage: UsageRepository,
     private val catalog: AppCatalog,
+    private val backgroundApps: BackgroundApps,
 ) : ViewModel() {
+
+    /** The user's changes to "count background use" (the rest follows the defaults). */
+    val backgroundOverrides: StateFlow<Map<String, Boolean>> = backgroundApps.overrides
+
+    fun isBackgroundCounted(packageName: String, overrides: Map<String, Boolean>): Boolean =
+        BackgroundApps.isCounted(packageName, overrides)
+
+    fun setBackgroundCounted(packageName: String, counted: Boolean) = backgroundApps.set(packageName, counted)
 
     val period = MutableStateFlow(Period.TODAY)
     /** null = all categories. */

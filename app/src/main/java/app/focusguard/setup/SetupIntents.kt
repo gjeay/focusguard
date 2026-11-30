@@ -1,10 +1,13 @@
 package app.focusguard.setup
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import app.focusguard.service.MediaListenerService
 
 /** Settings screens for each step. Each list is tried in order; App info is the last resort. */
 object SetupIntents {
@@ -23,6 +26,18 @@ object SetupIntents {
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
             )
             StepId.AUTO_LAUNCH -> listOf(appInfo(context))
+            StepId.MEDIA_ACCESS -> listOfNotNull(
+                // Android 11+: straight to FocusGuard's switch.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                        Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                        ComponentName(context, MediaListenerService::class.java).flattenToString(),
+                    )
+                } else {
+                    null
+                },
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+            )
             StepId.NOTIFICATIONS -> listOf(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),

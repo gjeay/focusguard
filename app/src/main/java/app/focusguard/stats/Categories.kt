@@ -31,6 +31,7 @@ object Categories {
         listOf(
             "com.instagram.android", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.facebook.katana",
             "com.twitter.android", "com.reddit.frontpage", "com.google.android.youtube", "com.snapchat.android",
+            "app.revanced.android.youtube", "app.rvx.android.youtube",
             "com.pinterest", "com.netflix.mediaclient", "tv.twitch.android.app", "com.disney.disneyplus",
             "com.amazon.avod.thirdpartyclient", "com.tinder", "com.king.candycrushsaga",
         ).associateWith { Category.DISTRACTING } +
