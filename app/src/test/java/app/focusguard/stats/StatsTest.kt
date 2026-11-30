@@ -20,6 +20,31 @@ class StatsTest {
     }
 
     @Test
+    fun `trend of one app`() {
+        val today = LocalDate.of(2026, 12, 3) // Thursday
+        val rows = listOf(
+            UsageRow("app:insta", LocalDate.of(2026, 11, 20), 9, 1400, 2), // last month, in the 4-week window
+            UsageRow("app:insta", LocalDate.of(2026, 12, 1), 9, 600, 1), // this week, this month
+            UsageRow("app:insta", LocalDate.of(2026, 12, 3), 9, 800, 1),
+        )
+        val t = Trends.of(rows, today, countingSince = LocalDate.of(2026, 11, 20))
+        assertEquals(1400L, t.thisWeekSeconds)
+        assertEquals(1400L, t.thisMonthSeconds)
+        assertEquals(1400L, t.lastMonthSeconds)
+        assertEquals(14, t.basedOnDays) // 20 Nov → 3 Dec
+        assertEquals(200L, t.avgPerDaySeconds) // 2800 / 14
+        assertEquals(1400L, t.avgPerWeekSeconds)
+    }
+
+    @Test
+    fun `trend with one day of data averages over that day`() {
+        val today = LocalDate.of(2026, 11, 30)
+        val t = Trends.of(listOf(UsageRow("app:insta", today, 9, 600, 1)), today, countingSince = today)
+        assertEquals(1, t.basedOnDays)
+        assertEquals(4200L, t.avgPerWeekSeconds)
+    }
+
+    @Test
     fun `totals, ranking, split, days and hours`() {
         val rows = listOf(
             UsageRow("app:insta", monday, 9, 600, 3),

@@ -102,7 +102,7 @@ M5 built 2026-11-30 (Room v4): Stats tab (bottom bar Rules / Stats). Today / Thi
 - Android Studio cannot be installed on Guillaume's computer. **Builds run on GitHub Actions** (`.github/workflows/build.yml`): every push to `main` runs unit tests, builds the debug APK and publishes it as a GitHub Release `build-<n>`. On the phone: repo → Releases → latest → tap the APK.
 - No Gradle wrapper in the repo: CI installs Gradle 8.11.1 itself (`gradle/actions/setup-gradle`). Keep the AGP / Kotlin / KSP / Hilt versions in `gradle/libs.versions.toml` compatible with it.
 - Signing: one stable key in repo secrets `SIGNING_KEYSTORE_B64` + `SIGNING_PASSWORD`, so each build installs over the previous one (data and permissions kept). If missing, CI creates a key and uploads it as the `signing-key` artifact for 1 day.
-- `versionCode` = GitHub run number.
+- `versionCode` = GitHub run number. Version name and release tag are `0.<run>` / `v0.<run>` (e.g. v0.10). **Never move to v1 until Guillaume says so.**
 - Sync with GitHub through the API, **no local git** (folder stays in OneDrive, same as the Studio project). Commands (PowerShell, from the project root):
   - `.\scripts\github.ps1` - status (what differs between this folder and GitHub)
   - `.\scripts\github.ps1 push -Message "..."` - one commit with all local changes (triggers a build). Refuses if GitHub changed since the last sync.

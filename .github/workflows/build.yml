@@ -79,7 +79,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ github.event.head_commit.message }}
         run: |
-          TAG="build-${GITHUB_RUN_NUMBER}"
+          # Versions stay 0.x (v0.10, v0.11…): v1 only when Guillaume decides it.
+          TAG="v0.${GITHUB_RUN_NUMBER}"
           APK="FocusGuard-${TAG}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$APK"
           gh release create "$TAG" "$APK" --title "FocusGuard ${TAG}" \

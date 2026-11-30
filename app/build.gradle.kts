@@ -21,7 +21,8 @@ android {
         targetSdk = 35
         // Each CI build gets a higher versionCode, so it installs over the previous one.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.1.$versionCode"
+        // Stays 0.x: version 1.0 only when Guillaume decides it.
+        versionName = "0.$versionCode"
     }
 
     signingConfigs {

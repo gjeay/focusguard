@@ -3,6 +3,8 @@ package app.focusguard.stats
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,9 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -44,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.focusguard.R
+import app.focusguard.apps.AppInfo
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -51,29 +57,38 @@ import java.util.Locale
 fun StatsScreen(modifier: Modifier = Modifier, vm: StatsViewModel = hiltViewModel()) {
     val ui by vm.stats.collectAsStateWithLifecycle()
     val period by vm.period.collectAsStateWithLifecycle()
+    val filter by vm.filter.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { Text(stringResource(R.string.stats_title), style = MaterialTheme.typography.headlineSmall) }
         item {
-            Text(stringResource(R.string.stats_title), style = MaterialTheme.typography.headlineSmall)
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = period == Period.TODAY,
-                    onClick = { vm.period.value = Period.TODAY },
-                    label = { Text(stringResource(R.string.stats_today)) },
-                )
-                FilterChip(
-                    selected = period == Period.WEEK,
-                    onClick = { vm.period.value = Period.WEEK },
-                    label = { Text(stringResource(R.string.stats_week)) },
-                )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    Period.TODAY to R.string.stats_today,
+                    Period.WEEK to R.string.stats_week,
+                    Period.MONTH to R.string.stats_month,
+                ).forEach { (p, label) ->
+                    FilterChip(selected = period == p, onClick = { vm.period.value = p }, label = { Text(stringResource(label)) })
+                }
             }
         }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = filter == null, onClick = { vm.filter.value = null }, label = { Text(stringResource(R.string.cat_all)) })
+                Category.values().forEach { c ->
+                    FilterChip(
+                        selected = filter == c,
+                        onClick = { vm.filter.value = if (filter == c) null else c },
+                        label = { Text(categoryName(c)) },
+                    )
+                }
+            }
+        }
+
         val current = ui
         if (current == null) {
             item {
@@ -81,10 +96,35 @@ fun StatsScreen(modifier: Modifier = Modifier, vm: StatsViewModel = hiltViewMode
             }
             return@LazyColumn
         }
-        val s = current.summary
-        item { TotalCard(s) }
+
+        val selectedKey = current.selectedKey
+        val trend = current.trend
+        if (selectedKey != null && trend != null) {
+            item { SelectedCard(selectedKey, trend, vm) }
+        }
+        item { TotalCard(current.summary, showSplit = selectedKey == null && current.filter == null) }
         item { ChartCard(current) }
-        item { TopCard(s, vm) }
+        item {
+            Text(
+                stringResource(R.string.stats_all_items, current.items.size),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        if (current.items.isEmpty()) {
+            item { Text(stringResource(R.string.stats_empty), style = MaterialTheme.typography.bodyMedium) }
+        } else {
+            item {
+                Text(
+                    stringResource(R.string.stats_list_help),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        items(current.items, key = { it.key }) { item ->
+            ItemRow(item, selected = item.key == selectedKey, vm = vm)
+        }
         item {
             Text(
                 stringResource(R.string.stats_footer),
@@ -111,8 +151,77 @@ private fun categoryName(category: Category): String = stringResource(
     },
 )
 
+/** Name and icon of an app, or the domain for a website. */
 @Composable
-private fun TotalCard(s: StatsSummary) {
+private fun rememberItemInfo(key: String, vm: StatsViewModel): Pair<String, AppInfo?> {
+    val isApp = key.startsWith("app:")
+    val name = key.substringAfter(':')
+    val info by produceState(initialValue = null as AppInfo?, key) {
+        value = if (isApp) vm.appInfo(name) else null
+    }
+    return (info?.label ?: name) to info
+}
+
+@Composable
+private fun ItemIcon(name: String, info: AppInfo?, size: Int = 36) {
+    val icon = info?.icon
+    if (icon != null) {
+        Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(size.dp))
+    } else {
+        Box(
+            Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) { Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium) }
+    }
+}
+
+@Composable
+private fun SelectedCard(key: String, trend: ItemTrend, vm: StatsViewModel) {
+    val (label, info) = rememberItemInfo(key, vm)
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ItemIcon(label, info, size = 40)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.stats_only), style = MaterialTheme.typography.labelMedium)
+                    Text(label, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                }
+                TextButton(onClick = { vm.select(null) }) { Text(stringResource(R.string.stats_show_all)) }
+            }
+            TrendLine(stringResource(R.string.trend_this_week), formatHours(trend.thisWeekSeconds))
+            TrendLine(stringResource(R.string.trend_avg_week), formatHours(trend.avgPerWeekSeconds))
+            TrendLine(stringResource(R.string.trend_avg_day), formatHours(trend.avgPerDaySeconds))
+            TrendLine(stringResource(R.string.trend_this_month), formatHours(trend.thisMonthSeconds))
+            TrendLine(
+                stringResource(
+                    R.string.trend_last_month,
+                    trend.lastMonth.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH),
+                ),
+                formatHours(trend.lastMonthSeconds),
+            )
+            Text(
+                stringResource(R.string.trend_based_on, trend.basedOnDays),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrendLine(label: String, value: String) {
+    Row {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun TotalCard(s: StatsSummary, showSplit: Boolean) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.stats_screen_time), style = MaterialTheme.typography.labelLarge)
@@ -122,7 +231,15 @@ private fun TotalCard(s: StatsSummary) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // Distracting / neutral / productive split, as one bar.
+            if (showSplit) CategorySplit(s)
+        }
+    }
+}
+
+/** Distracting / neutral / productive split, as one bar plus a legend. */
+@Composable
+private fun CategorySplit(s: StatsSummary) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (s.totalSeconds > 0) {
                 Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp))) {
                     Category.values().forEach { c ->
@@ -133,7 +250,7 @@ private fun TotalCard(s: StatsSummary) {
             }
             Category.values().forEach { c ->
                 val part = s.byCategory[c] ?: 0L
-                val percent = if (s.totalSeconds > 0) (part * 100 / s.totalSeconds) else 0
+                val percent = if (s.totalSeconds > 0) part * 100 / s.totalSeconds else 0L
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(categoryColor(c)))
                     Spacer(Modifier.width(8.dp))
@@ -141,33 +258,32 @@ private fun TotalCard(s: StatsSummary) {
                     Text("${formatHours(part)} · $percent%", style = MaterialTheme.typography.bodyMedium)
                 }
             }
-        }
     }
 }
 
 @Composable
 private fun ChartCard(ui: StatsUi) {
-    val week = ui.period == Period.WEEK
-    val values = if (week) ui.summary.byDay.map { it.second } else ui.summary.byHour
+    val byDay = ui.period != Period.TODAY
+    val values = if (byDay) ui.summary.byDay.map { it.second } else ui.summary.byHour
     val barColor = MaterialTheme.colorScheme.primary
     val baseColor = MaterialTheme.colorScheme.surfaceVariant
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                stringResource(if (week) R.string.stats_by_day else R.string.stats_by_hour),
+                stringResource(if (byDay) R.string.stats_by_day else R.string.stats_by_hour),
                 style = MaterialTheme.typography.titleMedium,
             )
             Canvas(Modifier.fillMaxWidth().height(120.dp)) {
                 val max = (values.maxOrNull() ?: 0L).coerceAtLeast(1L).toFloat()
-                val slot = size.width / values.size
+                val slot = size.width / values.size.coerceAtLeast(1)
                 values.forEachIndexed { i, v ->
                     val h = size.height * v / max
                     drawRect(baseColor, Offset(i * slot + slot * 0.15f, size.height - 2f), Size(slot * 0.7f, 2f))
                     if (v > 0) drawRect(barColor, Offset(i * slot + slot * 0.15f, size.height - h), Size(slot * 0.7f, h))
                 }
             }
-            if (week) {
-                Row(Modifier.fillMaxWidth()) {
+            when (ui.period) {
+                Period.WEEK -> Row(Modifier.fillMaxWidth()) {
                     ui.summary.byDay.forEach { (day, _) ->
                         Text(
                             day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
@@ -177,8 +293,12 @@ private fun ChartCard(ui: StatsUi) {
                         )
                     }
                 }
-            } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Period.MONTH -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    listOf(1, 8, 15, 22, ui.to.dayOfMonth).forEach {
+                        Text("$it", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Period.TODAY -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     listOf("0h", "6h", "12h", "18h", "24h").forEach {
                         Text(it, style = MaterialTheme.typography.labelSmall)
                     }
@@ -189,47 +309,23 @@ private fun ChartCard(ui: StatsUi) {
 }
 
 @Composable
-private fun TopCard(s: StatsSummary, vm: StatsViewModel) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.stats_top), style = MaterialTheme.typography.titleMedium)
-            if (s.items.isEmpty()) {
-                Text(stringResource(R.string.stats_empty), style = MaterialTheme.typography.bodyMedium)
-            }
-            s.items.take(5).forEach { item -> ItemRow(item, vm) }
-            if (s.items.isNotEmpty()) {
-                Text(
-                    stringResource(R.string.stats_category_help),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ItemRow(item: ItemStat, vm: StatsViewModel) {
-    val isApp = item.key.startsWith("app:")
-    val name = item.key.substringAfter(':')
-    val info by produceState(initialValue = null as app.focusguard.apps.AppInfo?, item.key) {
-        value = if (isApp) vm.appInfo(name) else null
-    }
+private fun ItemRow(item: ItemStat, selected: Boolean, vm: StatsViewModel) {
+    val (label, info) = rememberItemInfo(item.key, vm)
     var menu by remember { mutableStateOf(false) }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        val icon = info?.icon
-        if (icon != null) {
-            Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(36.dp))
-        } else {
-            Box(
-                Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) { Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium) }
-        }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .clickable { vm.select(item.key) }
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ItemIcon(label, info)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(info?.label ?: name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
             Text(
                 stringResource(R.string.stats_item_line, formatHours(item.seconds), item.opens),
                 style = MaterialTheme.typography.bodySmall,
@@ -262,6 +358,6 @@ private fun formatHours(seconds: Long): String {
     return when {
         h > 0 -> "$h h $m min"
         m > 0 -> "$m min"
-        else -> "${seconds} s"
+        else -> "$seconds s"
     }
 }
