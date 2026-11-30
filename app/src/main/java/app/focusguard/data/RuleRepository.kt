@@ -18,7 +18,31 @@ class RuleRepository @Inject constructor(private val dao: RuleDao) {
 
     suspend fun get(id: Long): Rule? = dao.get(id)?.toRule()
 
-    suspend fun save(rule: Rule): Long = dao.save(rule.toEntity())
+    /** Keeps the rule's place in the list; a new rule goes to the end. */
+    suspend fun save(rule: Rule): Long {
+        val position = (if (rule.id != 0L) dao.get(rule.id)?.position else null) ?: (dao.maxPosition() + 1)
+        return dao.save(rule.toEntity().copy(position = position))
+    }
+
+    /** Moves a rule one place up ([delta] = -1) or down (+1) on the Rules screen. */
+    suspend fun move(id: Long, delta: Int) {
+        val ids = dao.all().map { it.id }.toMutableList()
+        val from = ids.indexOf(id)
+        val to = from + delta
+        if (from < 0 || to !in ids.indices) return
+        ids.add(to, ids.removeAt(from))
+        ids.forEachIndexed { index, ruleId -> dao.setPosition(ruleId, index + 1) }
+    }
+
+    /** A copy right under the original, named "… (copy)", not paused. */
+    suspend fun duplicate(id: Long, copySuffix: String) {
+        val rule = get(id) ?: return
+        val copy = rule.copy(id = 0, group = rule.group.copy(name = rule.name + copySuffix), pausedUntil = null)
+        val newId = save(copy)
+        val ids = dao.all().map { it.id }.filter { it != newId }.toMutableList()
+        ids.add(ids.indexOf(id) + 1, newId)
+        ids.forEachIndexed { index, ruleId -> dao.setPosition(ruleId, index + 1) }
+    }
 
     suspend fun delete(id: Long) = dao.delete(id)
 

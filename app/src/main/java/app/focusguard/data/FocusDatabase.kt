@@ -15,7 +15,7 @@ import javax.inject.Singleton
 
 @Database(
     entities = [RuleEntity::class, UsageSlotEntity::class, BlockedDomain::class, CategoryEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class FocusDatabase : RoomDatabase() {
@@ -62,6 +62,14 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+/** v6: order of the rules on the Rules screen (existing rules keep their creation order). */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rules ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE rules SET position = id")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -69,7 +77,7 @@ object DatabaseModule {
     @Singleton
     fun database(@ApplicationContext context: Context): FocusDatabase =
         Room.databaseBuilder(context, FocusDatabase::class.java, "focusguard.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .build()
 
     @Provides

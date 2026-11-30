@@ -33,4 +33,6 @@ data class RuleEntity(
     val keywords: String = "",
     /** ISO local date-time until which the rule is paused, "" = not paused. Database v5. */
     val pausedUntil: String = "",
+    /** Order on the Rules screen (smallest first). Database v6. */
+    val position: Int = 0,
 )

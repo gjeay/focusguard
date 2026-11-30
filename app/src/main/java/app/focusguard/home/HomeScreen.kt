@@ -20,7 +20,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.text.KeyboardOptions
@@ -95,6 +100,18 @@ class RulesViewModel @Inject constructor(
     fun resume(id: Long) {
         viewModelScope.launch { repository.setPausedUntil(id, null) }
     }
+
+    fun move(id: Long, delta: Int) {
+        viewModelScope.launch { repository.move(id, delta) }
+    }
+
+    fun duplicate(id: Long, copySuffix: String) {
+        viewModelScope.launch { repository.duplicate(id, copySuffix) }
+    }
+
+    fun delete(id: Long) {
+        viewModelScope.launch { repository.delete(id) }
+    }
 }
 
 @Composable
@@ -141,9 +158,14 @@ fun HomeScreen(
                     }
                 }
             }
-            items(rules, key = { it.id }) { rule ->
+            itemsIndexed(rules, key = { _, rule -> rule.id }) { index, rule ->
                 RuleCard(
                     rule = rule,
+                    isFirst = index == 0,
+                    isLast = index == rules.lastIndex,
+                    onMove = { delta -> vm.move(rule.id, delta) },
+                    onDuplicate = { suffix -> vm.duplicate(rule.id, suffix) },
+                    onDelete = { vm.delete(rule.id) },
                     usage = usage[rule.id] ?: RuleUsage(),
                     now = now,
                     onClick = { onEditRule(rule.id) },
@@ -169,9 +191,15 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RuleCard(
     rule: Rule,
+    isFirst: Boolean,
+    isLast: Boolean,
+    onMove: (delta: Int) -> Unit,
+    onDuplicate: (copySuffix: String) -> Unit,
+    onDelete: () -> Unit,
     usage: RuleUsage,
     now: LocalDateTime,
     onClick: () -> Unit,
@@ -214,7 +242,40 @@ private fun RuleCard(
         )
     }
 
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), colors = colors) {
+    var actions by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val copySuffix = stringResource(R.string.rule_copy_suffix)
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.rule_delete_title, rule.name)) },
+            text = { Text(stringResource(R.string.rule_delete_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(stringResource(R.string.stats_delete_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    // Tap = edit, long press = move, duplicate or delete.
+    Box {
+    Card(
+        Modifier.fillMaxWidth().combinedClickable(
+            onClick = onClick,
+            onLongClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                actions = true
+            },
+        ),
+        colors = colors,
+    ) {
         Row(Modifier.height(IntrinsicSize.Min)) {
         Box(Modifier.width(6.dp).fillMaxHeight().background(stateColor))
         Row(Modifier.weight(1f).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -257,6 +318,29 @@ private fun RuleCard(
             Switch(checked = rule.enabled, onCheckedChange = onToggle)
         }
         }
+    }
+    DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
+        if (!isFirst) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.rule_move_up)) },
+                onClick = { actions = false; onMove(-1) },
+            )
+        }
+        if (!isLast) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.rule_move_down)) },
+                onClick = { actions = false; onMove(1) },
+            )
+        }
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.rule_duplicate)) },
+            onClick = { actions = false; onDuplicate(copySuffix) },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.delete_rule), color = MaterialTheme.colorScheme.error) },
+            onClick = { actions = false; confirmDelete = true },
+        )
+    }
     }
 }
 

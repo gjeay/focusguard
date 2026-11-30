@@ -28,13 +28,19 @@
 
     <string name="health_check">Health check</string>
     <string name="home_empty_title">No rules yet</string>
-    <string name="home_empty_body">Tap New rule to block an app or a website, all the time or with limits (minutes per day, opens, sessions, hours).</string>
+    <string name="home_empty_body">Tap New rule to block an app or a website, all the time or with limits (minutes per day, opens, sessions, hours). Later, long press a rule to move, duplicate or delete it.</string>
     <string name="new_rule">New rule</string>
     <string name="edit_rule">Edit rule</string>
     <string name="rule_one_app">1 app</string>
     <string name="rule_n_apps">%1$d apps</string>
     <string name="blocking_now">Blocking now</string>
     <string name="rule_state_on">On</string>
+    <string name="rule_move_up">Move up</string>
+    <string name="rule_move_down">Move down</string>
+    <string name="rule_duplicate">Duplicate</string>
+    <string name="rule_copy_suffix">" (copy)"</string>
+    <string name="rule_delete_title">Delete “%1$s”?</string>
+    <string name="rule_delete_body">The rule stops blocking right away. Your stats are kept.</string>
     <string name="rule_state_off">Off</string>
     <string name="rule_state_paused">Paused</string>
 
