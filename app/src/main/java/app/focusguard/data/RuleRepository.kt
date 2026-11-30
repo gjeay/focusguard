@@ -4,6 +4,7 @@ import app.focusguard.rules.Condition
 import app.focusguard.rules.Rule
 import app.focusguard.rules.TargetGroup
 import java.time.DayOfWeek
+import java.time.LocalDateTime
 import java.time.LocalTime
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -22,6 +23,9 @@ class RuleRepository @Inject constructor(private val dao: RuleDao) {
     suspend fun delete(id: Long) = dao.delete(id)
 
     suspend fun setEnabled(id: Long, enabled: Boolean) = dao.setEnabled(id, enabled)
+
+    /** null = resume now. */
+    suspend fun setPausedUntil(id: Long, until: LocalDateTime?) = dao.setPausedUntil(id, until?.toString().orEmpty())
 }
 
 private const val KIND_ALWAYS = "ALWAYS"
@@ -38,8 +42,9 @@ internal fun RuleEntity.toRule(): Rule {
             if (sessionMinutes > 0) add(Condition.SessionLimit(sessionMinutes, cooldownMinutes))
         }
     }
-    val group = TargetGroup(name, splitList(packages), splitList(domains), adultList)
-    return Rule(id, group, conditions, enabled)
+    val group = TargetGroup(name, splitList(packages), splitList(domains), adultList, splitList(keywords))
+    val paused = pausedUntil.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
+    return Rule(id, group, conditions, enabled, paused)
 }
 
 private fun splitList(value: String): Set<String> =
@@ -66,6 +71,8 @@ internal fun Rule.toEntity(): RuleEntity {
         sessionMinutes = session?.maxMinutes ?: 0,
         cooldownMinutes = session?.cooldownMinutes ?: 0,
         enabled = enabled,
+        keywords = group.keywords.sorted().joinToString(","),
+        pausedUntil = pausedUntil?.toString().orEmpty(),
     )
 }
 

@@ -22,4 +22,7 @@ interface RuleDao {
 
     @Query("UPDATE rules SET enabled = :enabled WHERE id = :id")
     suspend fun setEnabled(id: Long, enabled: Boolean)
+
+    @Query("UPDATE rules SET pausedUntil = :until WHERE id = :id")
+    suspend fun setPausedUntil(id: Long, until: String)
 }

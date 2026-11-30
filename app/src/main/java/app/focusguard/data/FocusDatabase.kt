@@ -15,7 +15,7 @@ import javax.inject.Singleton
 
 @Database(
     entities = [RuleEntity::class, UsageSlotEntity::class, BlockedDomain::class, CategoryEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class FocusDatabase : RoomDatabase() {
@@ -54,6 +54,14 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** v5: keywords in rules, and pausing a rule. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rules ADD COLUMN keywords TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE rules ADD COLUMN pausedUntil TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -61,7 +69,7 @@ object DatabaseModule {
     @Singleton
     fun database(@ApplicationContext context: Context): FocusDatabase =
         Room.databaseBuilder(context, FocusDatabase::class.java, "focusguard.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
     @Provides

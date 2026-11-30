@@ -29,4 +29,8 @@ data class RuleEntity(
     val sessionMinutes: Int = 0,
     val cooldownMinutes: Int = 0,
     val enabled: Boolean = true,
+    /** Keywords, comma-separated. Database v5. */
+    val keywords: String = "",
+    /** ISO local date-time until which the rule is paused, "" = not paused. Database v5. */
+    val pausedUntil: String = "",
 )

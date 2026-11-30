@@ -87,6 +87,8 @@ class FocusAccessibilityService : AccessibilityService() {
     private val lastPause = HashMap<String, Long>()
     /** Website open in the current browser, null outside browsers or when unknown. */
     private var currentHost: String? = null
+    /** What the browser address bar shows (address or search words), lowercase. Only kept in memory. */
+    private var currentAddress: String? = null
     private var hostInAdultList = false
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
@@ -220,6 +222,7 @@ class FocusAccessibilityService : AccessibilityService() {
         if (pkg in ignored || pkg == currentPackage) return false
         currentPackage = pkg
         currentHost = null
+        currentAddress = null
         hostInAdultList = false
         return true
     }
@@ -240,13 +243,20 @@ class FocusAccessibilityService : AccessibilityService() {
 
     private fun readUrlNow(pkg: String) {
         lastUrlRead = SystemClock.uptimeMillis()
-        val host = when (val bar = readAddressBar(pkg)) {
-            // A non-address text (new tab hint, search page) means no website.
-            is AddressBar.Shown -> Domains.hostOf(bar.text)
+        val text = when (val bar = readAddressBar(pkg)) {
+            is AddressBar.Shown -> bar.text.trim().lowercase()
             // Typing in the bar, or bar hidden while scrolling / in full screen: keep the last site.
             AddressBar.Editing, AddressBar.NotFound -> return
         }
-        if (host == currentHost) return
+        // The full text matters for keywords (search words change while the site stays google.com).
+        if (text == currentAddress) return
+        currentAddress = text.ifEmpty { null }
+        // A non-address text (new tab hint, search words) means no website.
+        val host = Domains.hostOf(text)
+        if (host == currentHost) {
+            tick()
+            return
+        }
         currentHost = host
         hostInAdultList = false
         if (host != null && rules.any { it.enabled && it.group.adultList }) {
@@ -292,6 +302,7 @@ class FocusAccessibilityService : AccessibilityService() {
         val present = userPresent()
         val pkg = currentPackage.takeIf { present }
         val host = currentHost.takeIf { pkg != null }
+        val address = currentAddress.takeIf { pkg != null }
 
         // Background use: audio playing (screen on or off) or a mini player, only for apps where it
         // counts, and never for the app already on screen (no double counting).
@@ -300,7 +311,7 @@ class FocusAccessibilityService : AccessibilityService() {
             .filter { it != pkg && it !in ignored && backgroundApps.isCounted(it) }
             .toSet()
 
-        val matching = if (pkg == null) emptySet() else matchingRules(pkg, host, hostInAdultList)
+        val matching = if (pkg == null) emptySet() else matchingRules(pkg, host, hostInAdultList, address)
         val bgMatchingByApp = background.associateWith { matchingRules(it, null, false) }
         val bgMatching = bgMatchingByApp.values.flatten().toSet()
         ruleTime.update(matching - blockedRuleIds, now)
@@ -317,7 +328,11 @@ class FocusAccessibilityService : AccessibilityService() {
             now,
         )
 
-        val block = if (pkg == null) null else RuleEngine.blockFor(pkg, host, now, rules, hostInAdultList) { usageOf(it, now) }
+        val block = if (pkg == null) {
+            null
+        } else {
+            RuleEngine.blockFor(pkg, host, now, rules, hostInAdultList, address) { usageOf(it, now) }
+        }
         val bgBlocks = background.mapNotNull { app ->
             RuleEngine.blockFor(app, null, now, rules) { usageOf(it, now) }?.let { app to it }
         }
@@ -337,8 +352,8 @@ class FocusAccessibilityService : AccessibilityService() {
         liveUsage.publish(rules.filter { it.hasTimeLimits }.associate { it.id to usageOf(it, now) })
     }
 
-    private fun matchingRules(pkg: String, host: String?, inAdultList: Boolean): Set<Long> =
-        rules.filter { it.enabled && RuleEngine.matches(it, pkg, host, inAdultList) }.map { it.id }.toSet()
+    private fun matchingRules(pkg: String, host: String?, inAdultList: Boolean, address: String? = null): Set<Long> =
+        rules.filter { it.enabled && RuleEngine.matches(it, pkg, host, inAdultList, address) }.map { it.id }.toSet()
 
     /** Apps whose media player is playing right now. Empty without "Notification access". */
     private fun playingControllers(): Map<String, MediaController> = try {

@@ -8,12 +8,14 @@ import app.focusguard.data.BlocklistRepository
 import app.focusguard.data.BlocklistStatus
 import app.focusguard.data.RuleRepository
 import app.focusguard.rules.Condition
+import app.focusguard.rules.Keywords
 import app.focusguard.rules.Rule
 import app.focusguard.rules.TargetGroup
 import app.focusguard.web.Domains
 import app.focusguard.web.KnownSites
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.DayOfWeek
+import java.time.LocalDateTime
 import java.time.LocalTime
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +33,11 @@ data class EditorState(
     val adultList: Boolean = false,
     val websiteInput: String = "",
     val websiteError: Boolean = false,
+    val keywords: Set<String> = emptySet(),
+    val keywordInput: String = "",
+    val keywordError: Boolean = false,
+    /** Kept as is when the rule is edited. */
+    val pausedUntil: LocalDateTime? = null,
     /** true = always blocked; false = the limits below. */
     val always: Boolean = true,
     val scheduleOn: Boolean = false,
@@ -47,14 +54,15 @@ data class EditorState(
     val enabled: Boolean = true,
 ) {
     val isNew: Boolean get() = id == 0L
-    private val hasTargets: Boolean get() = packages.isNotEmpty() || domains.isNotEmpty() || adultList
+    private val hasTargets: Boolean
+        get() = packages.isNotEmpty() || domains.isNotEmpty() || adultList || keywords.isNotEmpty()
     private val anyLimit: Boolean get() = scheduleOn || budgetOn || opensOn || sessionOn
     val canSave: Boolean
         get() = hasTargets && (always || (anyLimit && (!scheduleOn || days.isNotEmpty())))
 
     fun toRule(finalName: String): Rule = Rule(
         id = id,
-        group = TargetGroup(finalName, packages, domains, adultList),
+        group = TargetGroup(finalName, packages, domains, adultList, keywords),
         conditions = if (always) {
             listOf(Condition.Always)
         } else {
@@ -66,6 +74,7 @@ data class EditorState(
             }
         },
         enabled = enabled,
+        pausedUntil = pausedUntil,
     )
 
     companion object {
@@ -77,6 +86,8 @@ data class EditorState(
                 packages = rule.group.packages,
                 domains = rule.group.domains,
                 adultList = rule.group.adultList,
+                keywords = rule.group.keywords,
+                pausedUntil = rule.pausedUntil,
                 always = rule.conditions.any { it is Condition.Always },
                 enabled = rule.enabled,
             )
@@ -152,6 +163,16 @@ class RuleEditorViewModel @Inject constructor(
 
     fun removeWebsite(domain: String) = _state.update { it.copy(domains = it.domains - domain) }
 
+    fun setKeywordInput(value: String) = _state.update { it.copy(keywordInput = value, keywordError = false) }
+
+    fun addKeyword() = _state.update { s ->
+        val keyword = Keywords.normalize(s.keywordInput)
+        if (keyword == null) s.copy(keywordError = true)
+        else s.copy(keywords = s.keywords + keyword, keywordInput = "", keywordError = false)
+    }
+
+    fun removeKeyword(keyword: String) = _state.update { it.copy(keywords = it.keywords - keyword) }
+
     /** Turning the adult list on downloads it the first time. */
     fun setAdultList(on: Boolean) {
         _state.update { it.copy(adultList = on) }
@@ -164,8 +185,9 @@ class RuleEditorViewModel @Inject constructor(
 
     fun save(onDone: () -> Unit) {
         var s = _state.value
-        // A website typed but not added yet still counts.
+        // A website or keyword typed but not added yet still counts.
         Domains.normalize(s.websiteInput)?.let { s = s.copy(domains = s.domains + it, websiteInput = "") }
+        Keywords.normalize(s.keywordInput)?.let { s = s.copy(keywords = s.keywords + it, keywordInput = "") }
         if (!s.canSave) return
         val toSave = s.toRule(s.name.trim().ifEmpty { defaultName(s) })
         viewModelScope.launch {
@@ -185,6 +207,7 @@ class RuleEditorViewModel @Inject constructor(
     private fun defaultName(s: EditorState): String {
         val labels = _apps.value.filter { it.packageName in s.packages }.map { it.label }
             .ifEmpty { s.domains.sorted() }
+            .ifEmpty { s.keywords.sorted() }
         return when {
             labels.isEmpty() && s.adultList -> "Adult content"
             labels.isEmpty() -> "My rule"

@@ -149,6 +149,39 @@ class RuleEngineTest {
     }
 
     @Test
+    fun `keywords match apps, sites of any ending, and searches`() {
+        val chrome = "com.android.chrome"
+        val insta = Rule(1, TargetGroup("Insta", emptySet(), keywords = setOf("instagram")), listOf(Condition.Always))
+        val now = at(monday, 10)
+        assertNull(RuleEngine.blockFor("com.instagram.android", now, listOf(insta))?.website)
+        assertTrue(RuleEngine.blockFor("com.instagram.lite", now, listOf(insta)) != null)
+        assertEquals("instagram.fr", RuleEngine.blockFor(chrome, "instagram.fr", now, listOf(insta))?.website)
+        assertTrue(RuleEngine.blockFor(chrome, "cdninstagram.com", now, listOf(insta)) != null)
+        assertNull(RuleEngine.blockFor(chrome, "wikipedia.org", now, listOf(insta)))
+
+        val porn = Rule(2, TargetGroup("Adult", emptySet(), keywords = setOf("porn")), listOf(Condition.Always))
+        // Search words shown in the address bar (no website), or in the address itself.
+        assertEquals("free porn", RuleEngine.blockFor(chrome, null, now, listOf(porn), address = "free porn")?.website)
+        assertTrue(RuleEngine.blockFor(chrome, "google.com", now, listOf(porn), address = "google.com/search?q=porn") != null)
+        assertNull(RuleEngine.blockFor(chrome, "google.com", now, listOf(porn), address = "google.com/search?q=cats"))
+    }
+
+    @Test
+    fun `keywords are cleaned and must have 3 letters`() {
+        assertEquals("porn", Keywords.normalize("  Porn "))
+        assertEquals("casino", Keywords.normalize("casino!"))
+        assertNull(Keywords.normalize("ab"))
+    }
+
+    @Test
+    fun `a paused rule does not block until the pause ends`() {
+        val now = at(monday, 10)
+        val paused = rule(Condition.Always).copy(pausedUntil = now.plusMinutes(10))
+        assertNull(RuleEngine.blockFor(insta, now, listOf(paused)))
+        assertTrue(RuleEngine.blockFor(insta, now.plusMinutes(10), listOf(paused)) != null)
+    }
+
+    @Test
     fun `strongest block wins`() {
         val night = rule(schedule(everyDay, 22, 7), id = 1)
         val late = rule(schedule(everyDay, 20, 23), id = 2)

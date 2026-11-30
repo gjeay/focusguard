@@ -15,7 +15,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
+import java.time.Duration
+import kotlinx.coroutines.delay
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,6 +79,14 @@ class RulesViewModel @Inject constructor(
     fun setEnabled(id: Long, enabled: Boolean) {
         viewModelScope.launch { repository.setEnabled(id, enabled) }
     }
+
+    fun pause(id: Long, until: LocalDateTime) {
+        viewModelScope.launch { repository.setPausedUntil(id, until) }
+    }
+
+    fun resume(id: Long) {
+        viewModelScope.launch { repository.setPausedUntil(id, null) }
+    }
 }
 
 @Composable
@@ -79,7 +99,14 @@ fun HomeScreen(
 ) {
     val rules by vm.rules.collectAsStateWithLifecycle()
     val usage by vm.usage.collectAsStateWithLifecycle()
-    val now = LocalDateTime.now()
+    // Refreshed regularly so "Paused until…" and "Blocking now" end on time.
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(10_000)
+            now = LocalDateTime.now()
+        }
+    }
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -113,6 +140,15 @@ fun HomeScreen(
                     now = now,
                     onClick = { onEditRule(rule.id) },
                     onToggle = { vm.setEnabled(rule.id, it) },
+                    onPause = { minutes ->
+                        val until = LocalDateTime.now().plusMinutes(minutes)
+                        vm.pause(rule.id, until)
+                        now = LocalDateTime.now()
+                    },
+                    onResume = {
+                        vm.resume(rule.id)
+                        now = LocalDateTime.now()
+                    },
                 )
             }
         }
@@ -132,6 +168,8 @@ private fun RuleCard(
     now: LocalDateTime,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
+    onPause: (minutes: Long) -> Unit,
+    onResume: () -> Unit,
 ) {
     val context = LocalContext.current
     val activeUntil = RuleEngine.activeUntil(rule, now, usage)
@@ -140,12 +178,14 @@ private fun RuleCard(
     val appsText = if (apps == 1) stringResource(R.string.rule_one_app) else stringResource(R.string.rule_n_apps, apps)
     val sitesText = if (sites == 1) stringResource(R.string.rule_one_site) else stringResource(R.string.rule_n_sites, sites)
     val adultText = stringResource(R.string.adult_list_short)
+    val keywordsText = rule.group.keywords.sorted().joinToString(", ") { "“$it”" }
     val summary = (
         rule.conditions.map { describeCondition(context, it) } +
             listOfNotNull(
                 appsText.takeIf { apps > 0 },
                 sitesText.takeIf { sites > 0 },
                 adultText.takeIf { rule.group.adultList },
+                keywordsText.takeIf { it.isNotEmpty() },
             )
         ).joinToString(" · ")
 
@@ -167,12 +207,97 @@ private fun RuleCard(
                     )
                 }
                 if (rule.enabled) Trackers(rule, usage, now)
+                if (rule.enabled) PauseControls(rule, now, onPause, onResume)
             }
             Spacer(Modifier.width(12.dp))
             Switch(checked = rule.enabled, onCheckedChange = onToggle)
         }
     }
 }
+
+/** "Pause" with a choice of durations, or "Paused until 14:35 · Resume". */
+@Composable
+private fun PauseControls(rule: Rule, now: LocalDateTime, onPause: (Long) -> Unit, onResume: () -> Unit) {
+    val pausedUntil = rule.pausedUntil?.takeIf { rule.isPaused(now) }
+    if (pausedUntil != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.paused_until, describePausedUntil(pausedUntil, now)),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onResume) { Text(stringResource(R.string.resume)) }
+        }
+        return
+    }
+    var menu by remember { mutableStateOf(false) }
+    var custom by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { menu = true }) { Text(stringResource(R.string.pause)) }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            listOf(5L, 10L, 30L, 60L, 120L).forEach { minutes ->
+                DropdownMenuItem(
+                    text = { Text(formatPause(minutes)) },
+                    onClick = {
+                        menu = false
+                        onPause(minutes)
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.pause_until_tomorrow)) },
+                onClick = {
+                    menu = false
+                    val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay()).toMinutes() + 1
+                    onPause(untilMidnight)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.pause_custom)) },
+                onClick = {
+                    menu = false
+                    custom = true
+                },
+            )
+        }
+    }
+    if (custom) CustomPauseDialog(onDismiss = { custom = false }, onPause = { custom = false; onPause(it) })
+}
+
+@Composable
+private fun CustomPauseDialog(onDismiss: () -> Unit, onPause: (Long) -> Unit) {
+    var text by remember { mutableStateOf("15") }
+    val minutes = text.toLongOrNull()?.takeIf { it in 1..1440 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.pause_custom_title)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { v -> text = v.filter { it.isDigit() }.take(4) },
+                suffix = { Text(stringResource(R.string.pause_minutes)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { minutes?.let(onPause) }, enabled = minutes != null) {
+                Text(stringResource(R.string.pause))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun formatPause(minutes: Long): String =
+    if (minutes < 60) stringResource(R.string.pause_minutes_n, minutes) else stringResource(R.string.pause_hours_n, minutes / 60)
+
+@Composable
+private fun describePausedUntil(until: LocalDateTime, now: LocalDateTime): String =
+    if (until.toLocalDate() == now.toLocalDate()) formatTime(until.toLocalTime())
+    else stringResource(R.string.tomorrow_at, formatTime(until.toLocalTime()))
 
 /** Live counters: time left today, opens left, session time left or pause. */
 @Composable

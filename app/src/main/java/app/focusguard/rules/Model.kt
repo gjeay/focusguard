@@ -7,12 +7,14 @@ import java.time.LocalTime
 /**
  * A named set of apps and websites that share one rule (and one budget).
  * [adultList]: also every site of the downloaded adult-content blocklist.
+ * [keywords]: also anything whose package name, website or address contains one of them (see [Keywords]).
  */
 data class TargetGroup(
     val name: String,
     val packages: Set<String>,
     val domains: Set<String> = emptySet(),
     val adultList: Boolean = false,
+    val keywords: Set<String> = emptySet(),
 )
 
 /** Conditions of a rule combine with OR: the group is blocked as soon as one of them applies. */
@@ -46,8 +48,11 @@ data class Rule(
     val group: TargetGroup,
     val conditions: List<Condition>,
     val enabled: Boolean = true,
+    /** Paused by the user: no blocking until then (time is still counted). */
+    val pausedUntil: LocalDateTime? = null,
 ) {
     val name: String get() = group.name
+    fun isPaused(now: LocalDateTime): Boolean = pausedUntil?.isAfter(now) == true
     val hasTimeLimits: Boolean
         get() = conditions.any { it is Condition.DailyBudget || it is Condition.OpenLimit || it is Condition.SessionLimit }
 }

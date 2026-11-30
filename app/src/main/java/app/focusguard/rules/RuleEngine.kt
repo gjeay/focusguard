@@ -21,25 +21,38 @@ object RuleEngine {
         now: LocalDateTime,
         rules: List<Rule>,
         inAdultList: Boolean = false,
+        /** What the browser address bar shows (full address or search words), lowercase. */
+        address: String? = null,
         usage: (Rule) -> RuleUsage = { RuleUsage() },
     ): Block? =
         rules
             .filter { it.enabled }
             .mapNotNull { rule ->
-                val byApp = packageName in rule.group.packages
-                if (!byApp && !matchesWebsite(rule, host, inAdultList)) return@mapNotNull null
+                val byApp = matchesApp(rule, packageName)
+                if (!byApp && !matchesWebsite(rule, host, inAdultList, address)) return@mapNotNull null
                 activeBlock(rule, now, usage(rule))?.let { (until, reason) ->
-                    Block(rule, until, reason, website = if (byApp) null else host)
+                    Block(rule, until, reason, website = if (byApp) null else host ?: address)
                 }
             }
             .maxByOrNull { it.until }
 
-    /** The rule's group is what is in front (app or one of its websites). */
-    fun matches(rule: Rule, packageName: String, host: String?, inAdultList: Boolean = false): Boolean =
-        packageName in rule.group.packages || matchesWebsite(rule, host, inAdultList)
+    /** The rule's group is what is in front (app, one of its websites, or a keyword). */
+    fun matches(
+        rule: Rule,
+        packageName: String,
+        host: String?,
+        inAdultList: Boolean = false,
+        address: String? = null,
+    ): Boolean = matchesApp(rule, packageName) || matchesWebsite(rule, host, inAdultList, address)
 
-    private fun matchesWebsite(rule: Rule, host: String?, inAdultList: Boolean): Boolean =
-        host != null && (rule.group.domains.any { Domains.matches(host, it) } || (rule.group.adultList && inAdultList))
+    private fun matchesApp(rule: Rule, packageName: String): Boolean =
+        packageName in rule.group.packages || Keywords.inText(rule.group.keywords, packageName)
+
+    private fun matchesWebsite(rule: Rule, host: String?, inAdultList: Boolean, address: String?): Boolean {
+        val g = rule.group
+        val bySite = host != null && (g.domains.any { Domains.matches(host, it) } || (g.adultList && inAdultList))
+        return bySite || Keywords.inText(g.keywords, host) || Keywords.inText(g.keywords, address)
+    }
 
     /** When the rule stops blocking, or null if it is not blocking at [now]. */
     fun activeUntil(rule: Rule, now: LocalDateTime, usage: RuleUsage = RuleUsage()): LocalDateTime? =
@@ -47,7 +60,7 @@ object RuleEngine {
 
     /** Until when, and because of which condition (the one that blocks the longest). */
     fun activeBlock(rule: Rule, now: LocalDateTime, usage: RuleUsage): Pair<LocalDateTime, Condition>? =
-        if (!rule.enabled) {
+        if (!rule.enabled || rule.isPaused(now)) {
             null
         } else {
             rule.conditions

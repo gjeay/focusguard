@@ -70,10 +70,26 @@
     <string name="warning_one_minute">1 minute left on %1$s</string>
     <string name="background_paused">%1$s is blocked: playback was paused</string>
 
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="paused_until">Paused until %1$s</string>
+    <string name="pause_minutes_n">%1$d min</string>
+    <string name="pause_hours_n">%1$d h</string>
+    <string name="pause_until_tomorrow">Until tomorrow</string>
+    <string name="pause_custom">Other duration…</string>
+    <string name="pause_custom_title">Pause this rule for</string>
+    <string name="pause_minutes">min</string>
+    <string name="tomorrow_at">tomorrow %1$s</string>
+
+    <string name="section_keywords">Keywords</string>
+    <string name="keyword_hint">e.g. porn, instagram</string>
+    <string name="keyword_invalid">Use at least 3 letters or digits</string>
+    <string name="keywords_help">Blocks any app, website or search that contains the word, whatever the ending: “instagram” covers instagram.com, instagram.fr and the Instagram apps. Only app names and the address bar are checked, never page content.</string>
+
     <string name="step_media_title">Notification access (background listening)</string>
     <string name="step_media_help">Lets FocusGuard see which app is playing music, a podcast or a video in the background, so that time counts too. FocusGuard never reads your notifications. Tap Open and turn on FocusGuard.</string>
     <string name="background_apps">Background apps</string>
-    <string name="background_apps_help">Count the time an app plays audio or shows a mini player while it is not on screen, even with the screen off. Never counted twice when the app is also on screen. Navigation apps like Waze stay off.</string>
+    <string name="background_apps_help">Count the time an app plays audio or shows a mini player while it is not on screen, even with the screen off. Never counted twice when the app is also on screen. Navigation apps such as Waze and Maps are off by default, but you can turn them on like any other app.</string>
     <string name="background_count">Count background use</string>
     <string name="background_count_help">Audio or mini player while not on screen, screen on or off.</string>
     <string name="done">Done</string>

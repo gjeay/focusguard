@@ -136,6 +136,7 @@ private fun EditorForm(
 
         AppsSection(state, apps, onPickApps)
         WebsitesSection(state, blocklist, vm)
+        KeywordsSection(state, vm)
         WhenSection(state, vm)
 
         Button(onClick = { vm.save(onDone) }, enabled = state.canSave, modifier = Modifier.fillMaxWidth()) {
@@ -218,6 +219,44 @@ private fun WebsitesSection(state: EditorState, blocklist: BlocklistStatus, vm: 
                 Text(stringResource(if (blocklist.count == 0) R.string.adult_list_download else R.string.adult_list_update))
             }
         }
+    }
+}
+
+@Composable
+private fun KeywordsSection(state: EditorState, vm: RuleEditorViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.section_keywords), style = MaterialTheme.typography.titleMedium)
+        state.keywords.sorted().forEach { keyword ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(keyword, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                IconButton(onClick = { vm.removeKeyword(keyword) }) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.remove_website, keyword))
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = state.keywordInput,
+                onValueChange = vm::setKeywordInput,
+                placeholder = { Text(stringResource(R.string.keyword_hint)) },
+                singleLine = true,
+                isError = state.keywordError,
+                supportingText = if (state.keywordError) {
+                    { Text(stringResource(R.string.keyword_invalid)) }
+                } else {
+                    null
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { vm.addKeyword() }),
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(onClick = vm::addKeyword) { Text(stringResource(R.string.add)) }
+        }
+        Text(
+            stringResource(R.string.keywords_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
