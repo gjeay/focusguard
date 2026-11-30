@@ -1,0 +1,108 @@
+# CLAUDE.md: FocusGuard (personal app blocker + usage analytics)
+
+## What this project is
+A personal replacement for AppBlock, for Guillaume (and later his wife).
+Two parts:
+1. **Blocker**: limits or blocks apps AND websites based on simple rules.
+2. **Analytics**: tracks phone usage, classifies it (distracting / neutral / productive) and produces weekly and monthly reviews with suggestions.
+
+Target device first: **OnePlus phone, OxygenOS (Android)**. iPhone support is out of scope for now.
+Distribution: personal use only, installed directly (APK via Android Studio / ADB), not the Play Store.
+
+## Guiding principles
+- **Very simple to use.** Few screens, few settings. Creating a rule should take under 30 seconds.
+- **Blocking runs 100% on the phone.** It must work offline. The cloud is only for analytics and reviews.
+- **Privacy first.** Only send aggregated usage (app/domain, minutes, opens per day) to the backend. Never send page content, messages or screenshots.
+- **Hard to cheat, but not impossible.** Optional "strict mode" (no editing rules while a limit is active, or a 60 s wait before disabling).
+
+## Part 1: Blocker
+
+### Rule model
+A **Rule** applies to a **Target Group** and has one or more **Conditions**.
+
+- **Target Group**: a named set that combines apps and websites, e.g.
+  - "Instagram" = app `com.instagram.android` + domains `instagram.com`, `*.instagram.com`
+  - "Adult content" = a domain blocklist (import a public blocklist, updatable) + any matching apps
+  - "Social" = topic group (Instagram, TikTok, Facebook, X, Reddit…)
+  - Usage in the app and in the browser counts toward the **same** budget.
+- **Conditions** (combinable):
+  - `DAILY_BUDGET`: e.g. 5 min per day total
+  - `OPEN_LIMIT`: e.g. max 3 opens per day
+  - `SESSION_LIMIT`: e.g. max 10 min per session, then a cooldown (e.g. 30 min)
+  - `SCHEDULE`: blocked during time windows (e.g. 22:00–07:00, or work hours Mon–Fri)
+  - `ALWAYS`: always blocked (e.g. adult content)
+- Budgets reset at local midnight (Europe/Amsterdam by default, use device timezone).
+
+### Android implementation
+- **Language/UI**: Kotlin, Jetpack Compose, Material 3. Min SDK 29, target the latest stable SDK.
+- **Foreground app detection**: `AccessibilityService` (window state change events) as the primary source. `UsageStatsManager` as a backup and for history.
+- **Browser URL detection**: the same `AccessibilityService` reads the address bar of Chrome (`com.android.chrome`, view id `url_bar`) and other common browsers (Samsung Internet, Firefox, Brave, Edge). Keep a per-browser config of address-bar view IDs.
+- **Blocking action**: a full-screen block overlay (`TYPE_ACCESSIBILITY_OVERLAY`) showing why it is blocked and when it unlocks, plus a "Go home" button (`GLOBAL_ACTION_HOME`). For browsers, also navigate back.
+- **Time tracking**: count foreground seconds per Target Group in a local Room database. Show a small warning 1 minute before a budget runs out.
+- **Background reliability**: a foreground service with a persistent notification. Use WorkManager for daily resets and data upload.
+- **Optional extra layer**: Android Private DNS with a filtering DNS (e.g. NextDNS) for adult content, as a backup to the accessibility blocking. Document this as a setting, do not implement a VPN in v1.
+
+### OnePlus / OxygenOS specifics (important)
+OxygenOS kills background apps aggressively. The onboarding must guide the user through:
+1. Enabling the Accessibility Service.
+2. Allowing "Restricted settings" first (Android blocks accessibility for sideloaded apps until the user allows it in App info → ⋮ → Allow restricted settings).
+3. Usage access permission.
+4. Battery: set to **Unrestricted** / disable battery optimization.
+5. Allowing auto-launch and locking the app in Recents.
+6. Notification permission (for the foreground service).
+Include a "Health check" screen that shows which permissions are missing.
+
+## Part 2: Analytics and reviews
+
+### On the phone
+- Collect daily aggregates per app and per domain: minutes, opens, sessions, time of day.
+- Simple in-app dashboard: today, this week, top 5 apps, distracting vs productive split.
+
+### Backend (cloud)
+- Keep it cheap and simple. Preferred: **Supabase** (Postgres + auth + edge functions), or an **n8n** workflow with a webhook if that is easier for Guillaume to maintain.
+- Phone uploads daily aggregates once a day (WorkManager, Wi-Fi or any network).
+- **Classification**: each app/domain is classified as `distracting` / `neutral` / `productive` by the Claude API the first time it is seen, stored in a lookup table, and editable by the user (the user's choice always wins).
+- **Reviews**:
+  - Weekly (Monday morning) and monthly (1st of the month).
+  - Content: total screen time, trend vs previous period, top distracting items, time-of-day patterns, 2–3 concrete suggestions (e.g. "Instagram budget 5 → 3 min", "add a 22:00 schedule for YouTube").
+  - Suggestions can be applied in one tap in the app (they create or update a Rule).
+  - Delivery: in-app screen + optional email.
+- Multi-user ready (Guillaume and his wife each have their own account and data), but no shared views in v1.
+
+## Later (not v1)
+- Chrome desktop extension (Manifest V3) that syncs the same rules and budgets.
+- iPhone version (needs a Mac, Xcode, an Apple Developer account and Apple's Screen Time / FamilyControls APIs; usage data cannot leave the device on iOS).
+
+## Milestones
+1. **M1**: Android skeleton, onboarding, permission health check.
+2. **M2**: Foreground app detection + `ALWAYS` and `SCHEDULE` blocking of apps.
+3. **M3**: Chrome URL detection + combined app/website Target Groups.
+4. **M4**: `DAILY_BUDGET`, `OPEN_LIMIT`, `SESSION_LIMIT` with the local database.
+5. **M5**: Local analytics dashboard.
+6. **M6**: Backend upload, AI classification, weekly/monthly reviews.
+
+## Conventions
+- Kotlin, MVVM, Hilt for dependency injection, Room, Coroutines/Flow.
+- Keep the rule engine as pure Kotlin with unit tests (it is the core logic: test budgets, resets, schedules across midnight, combined app + web usage).
+- No analytics SDKs or third-party trackers in the app.
+- The UI is in English. Keep wording short and friendly.
+- Before adding a new permission or dependency, explain why in the PR or commit.
+
+## Build, sync and install (no Android Studio on this PC)
+- Android Studio cannot be installed on Guillaume's computer. **Builds run on GitHub Actions** (`.github/workflows/build.yml`): every push to `main` runs unit tests, builds the debug APK and publishes it as a GitHub Release `build-<n>`. On the phone: repo → Releases → latest → tap the APK.
+- No Gradle wrapper in the repo: CI installs Gradle 8.11.1 itself (`gradle/actions/setup-gradle`). Keep the AGP / Kotlin / KSP / Hilt versions in `gradle/libs.versions.toml` compatible with it.
+- Signing: one stable key in repo secrets `SIGNING_KEYSTORE_B64` + `SIGNING_PASSWORD`, so each build installs over the previous one (data and permissions kept). If missing, CI creates a key and uploads it as the `signing-key` artifact for 1 day.
+- `versionCode` = GitHub run number.
+- Sync with GitHub through the API, **no local git** (folder stays in OneDrive, same as the Studio project). Commands (PowerShell, from the project root):
+  - `.\scripts\github.ps1` - status (what differs between this folder and GitHub)
+  - `.\scripts\github.ps1 push -Message "..."` - one commit with all local changes (triggers a build). Refuses if GitHub changed since the last sync.
+  - `.\scripts\github.ps1 pull` - bring back changes made on GitHub (local copies saved in `.backup\`)
+  - `.\scripts\github.ps1 build` - result of the last build + APK link. After a push, check it and read the failing step if it failed.
+- Never run `git init` here. `.env` and everything in `.gitignore` is never uploaded.
+- Windows + PowerShell 5.1: no `&&`, use `;`.
+
+## Secrets
+- All secrets live in `.env` (git-ignored; `.env.example` is the template with empty values). `.claude/settings.json` denies Claude reading `.env`.
+- Never print, log, commit or paste a secret value. Never hard-code secrets in Kotlin, Gradle files or docs.
+- Server-only keys (`SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `RESEND_API_KEY`) never go into the APK: they live in Supabase edge-function secrets. The app only gets the public `SUPABASE_URL` + `SUPABASE_ANON_KEY` (injected into `BuildConfig` from `.env` at build time).
+- This folder is inside OneDrive, so `.env` is synced to the cloud. If a secret was pasted in a chat, rotate it when the work is done.

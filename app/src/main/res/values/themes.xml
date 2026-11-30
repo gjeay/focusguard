@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose draws the UI; this theme only covers the window before Compose starts. -->
+    <style name="Theme.FocusGuard" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <color name="ic_launcher_background">#1E5B4F</color>
+</resources>

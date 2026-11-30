@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FocusGuard</string>
+    <string name="accessibility_description">FocusGuard checks which app or website is open so it can block the ones you chose. It only uses the app name and the website address. Nothing leaves your phone.</string>
+
+    <string name="setup_title">Set up FocusGuard</string>
+    <string name="setup_progress">%1$d of %2$d done</string>
+    <string name="setup_continue">Continue</string>
+
+    <string name="step_accessibility_title">Accessibility service</string>
+    <string name="step_accessibility_help">Lets FocusGuard see which app is open and block it.\n1. Tap Open, choose FocusGuard and turn it on.\n2. If Android says “Restricted setting”, tap App info, then ⋮ (top right) → Allow restricted settings.\n3. Tap Open again and turn it on.</string>
+    <string name="step_usage_title">Usage access</string>
+    <string name="step_usage_help">Lets FocusGuard count your screen time. Tap Open and allow FocusGuard.</string>
+    <string name="step_battery_title">Battery: unrestricted</string>
+    <string name="step_battery_help">OxygenOS stops apps in the background to save battery. Tap Open and allow FocusGuard to run without limits.</string>
+    <string name="step_autolaunch_title">Auto-launch and lock in Recents</string>
+    <string name="step_autolaunch_help">1. Tap Open, go to Battery usage and turn on “Allow auto launch” and “Allow background activity”.\n2. Open Recents, tap ⋮ on the FocusGuard card and choose Lock.\nThen tap I did it.</string>
+    <string name="step_notifications_title">Notifications</string>
+    <string name="step_notifications_help">FocusGuard keeps a small notification so Android does not stop it. Tap Open and allow notifications.</string>
+
+    <string name="status_done">Done</string>
+    <string name="status_missing">Missing</string>
+    <string name="action_open">Open</string>
+    <string name="action_app_info">App info</string>
+    <string name="action_confirm">I did it</string>
+    <string name="action_undo">Mark as not done</string>
+
+    <string name="home_ready_title">You’re all set</string>
+    <string name="home_ready_body">Setup is complete. Blocking rules arrive in the next update.</string>
+    <string name="health_check">Health check</string>
+</resources>
