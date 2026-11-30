@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -134,10 +135,10 @@ private fun EditorForm(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        AppsSection(state, apps, onPickApps)
-        WebsitesSection(state, blocklist, vm)
-        KeywordsSection(state, vm)
-        WhenSection(state, vm)
+        SectionCard { AppsSection(state, apps, onPickApps) }
+        SectionCard { WebsitesSection(state, blocklist, vm) }
+        SectionCard { KeywordsSection(state, vm) }
+        SectionCard { WhenSection(state, vm) }
 
         Button(onClick = { vm.save(onDone) }, enabled = state.canSave, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.save))
@@ -149,6 +150,14 @@ private fun EditorForm(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.delete_rule)) }
         }
+    }
+}
+
+/** One framed block per part of the rule (apps, websites, keywords, when), so the parts are clearly apart. */
+@Composable
+private fun SectionCard(content: @Composable () -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Box(Modifier.padding(16.dp)) { content() }
     }
 }
 

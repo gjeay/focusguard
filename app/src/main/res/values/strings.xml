@@ -82,7 +82,9 @@
     <string name="tomorrow_at">tomorrow %1$s</string>
 
     <string name="section_keywords">Keywords</string>
-    <string name="keyword_hint">e.g. porn, instagram</string>
+    <string name="keyword_hint">e.g. casino, instagram</string>
+    <string name="rule_one_keyword">1 keyword</string>
+    <string name="rule_n_keywords">%1$d keywords</string>
     <string name="keyword_invalid">Use at least 3 letters or digits</string>
     <string name="keywords_help">Blocks any app, website or search that contains the word, whatever the ending: “instagram” covers instagram.com, instagram.fr and the Instagram apps. Only app names and the address bar are checked, never page content.</string>
 

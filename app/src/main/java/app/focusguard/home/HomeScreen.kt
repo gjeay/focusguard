@@ -178,26 +178,31 @@ private fun RuleCard(
     val appsText = if (apps == 1) stringResource(R.string.rule_one_app) else stringResource(R.string.rule_n_apps, apps)
     val sitesText = if (sites == 1) stringResource(R.string.rule_one_site) else stringResource(R.string.rule_n_sites, sites)
     val adultText = stringResource(R.string.adult_list_short)
-    val keywordsText = rule.group.keywords.sorted().joinToString(", ") { "“$it”" }
-    val summary = (
-        rule.conditions.map { describeCondition(context, it) } +
-            listOfNotNull(
-                appsText.takeIf { apps > 0 },
-                sitesText.takeIf { sites > 0 },
-                adultText.takeIf { rule.group.adultList },
-                keywordsText.takeIf { it.isNotEmpty() },
-            )
-        ).joinToString(" · ")
+    val words = rule.group.keywords.size
+    val keywordsText = if (words == 1) stringResource(R.string.rule_one_keyword) else stringResource(R.string.rule_n_keywords, words)
+    // Line 1: when it is blocked. Line 2: what is blocked (counts only, keywords are never shown).
+    val whenText = rule.conditions.joinToString(" · ") { describeCondition(context, it) }
+    val whatText = listOfNotNull(
+        appsText.takeIf { apps > 0 },
+        sitesText.takeIf { sites > 0 },
+        adultText.takeIf { rule.group.adultList },
+        keywordsText.takeIf { words > 0 },
+    ).joinToString(" · ")
 
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(rule.name, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (whenText.isNotEmpty()) {
+                    Text(whenText, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (whatText.isNotEmpty()) {
+                    Text(
+                        whatText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (activeUntil != null) {
                     val until = if (activeUntil == LocalDateTime.MAX) "" else " · " + describeUntil(context, activeUntil, now)
                     Text(
