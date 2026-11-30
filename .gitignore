@@ -5,6 +5,9 @@
 *.jks
 *.keystore
 keystore.properties
+signing-key*
+*.p12
+*.zip
 google-services.json
 
 # Android / Gradle
