@@ -60,6 +60,17 @@
     <string name="until_today">Unlocks at %1$s</string>
     <string name="until_tomorrow">Unlocks tomorrow at %1$s</string>
     <string name="until_day">Unlocks %1$s at %2$s</string>
-    <string name="block_title">%1$s is blocked</string>
+    <string name="block_title_app">App blocked by %1$s</string>
+    <string name="block_title_site">Website blocked by %1$s</string>
+    <string name="block_go_back">Go back</string>
     <string name="block_go_home">Go home</string>
+
+    <string name="section_websites">Websites</string>
+    <string name="website_hint">e.g. instagram.com</string>
+    <string name="website_invalid">Enter a website like instagram.com</string>
+    <string name="websites_help">Subdomains are included (m.instagram.com…). Works in Chrome, Samsung Internet, Firefox, Brave, Edge, Opera and DuckDuckGo.</string>
+    <string name="remove_website">Remove %1$s</string>
+    <string name="add">Add</string>
+    <string name="rule_one_site">1 website</string>
+    <string name="rule_n_sites">%1$d websites</string>
 </resources>

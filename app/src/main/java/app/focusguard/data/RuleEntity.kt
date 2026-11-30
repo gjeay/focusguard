@@ -13,6 +13,8 @@ data class RuleEntity(
     val name: String,
     /** Package names, comma-separated. */
     val packages: String,
+    /** Website domains (subdomains included), comma-separated. Added in database version 2. */
+    val domains: String = "",
     /** "ALWAYS" or "SCHEDULE". */
     val kind: String,
     /** Bit 0 = Monday ... bit 6 = Sunday. */

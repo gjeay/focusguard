@@ -85,6 +85,19 @@ class RuleEngineTest {
     }
 
     @Test
+    fun `website of the group is blocked in a browser`() {
+        val chrome = "com.android.chrome"
+        val rules = listOf(
+            Rule(1, TargetGroup("Instagram", setOf(insta), setOf("instagram.com")), listOf(Condition.Always)),
+        )
+        val block = RuleEngine.blockFor(chrome, "m.instagram.com", at(monday, 10), rules)
+        assertEquals("m.instagram.com", block?.website)
+        assertNull(RuleEngine.blockFor(chrome, "wikipedia.org", at(monday, 10), rules))
+        assertNull(RuleEngine.blockFor(chrome, null, at(monday, 10), rules))
+        assertNull(RuleEngine.blockFor(insta, at(monday, 10), rules)?.website)
+    }
+
+    @Test
     fun `strongest block wins`() {
         val night = rule(schedule(everyDay, 22, 7), id = 1)
         val late = rule(schedule(everyDay, 20, 23), id = 2)

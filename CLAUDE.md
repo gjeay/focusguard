@@ -82,6 +82,7 @@ Include a "Health check" screen that shows which permissions are missing.
 6. **M6**: Backend upload, AI classification, weekly/monthly reviews.
 
 Status: M1 done and installed on the OnePlus (2026-11-30). M2 built 2026-11-30: rules in Room (one target group of apps + `ALWAYS` or `SCHEDULE`), pure rule engine with unit tests (`app/src/test`), block overlay from the accessibility service (re-checks every 30 s for schedules). The foreground service with persistent notification is deferred to M4 (needed for reliable time counting).
+M3 built 2026-11-30: websites in target groups (Room v2 migration adds `domains`), address-bar IDs per browser in `web/Browsers.kt`, picking a known app adds its site (`web/KnownSites.kt`), block screen "App/Website blocked by FocusGuard" + rule name, "Go back" for websites. Not done yet: importing a public adult-content blocklist (and the Private DNS / NextDNS setting text).
 
 ## Conventions
 - Kotlin, MVVM, Hilt for dependency injection, Room, Coroutines/Flow.

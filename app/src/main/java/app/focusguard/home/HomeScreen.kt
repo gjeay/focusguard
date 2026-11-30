@@ -116,15 +116,22 @@ private fun RuleCard(rule: Rule, now: LocalDateTime, onClick: () -> Unit, onTogg
     val context = LocalContext.current
     val activeUntil = RuleEngine.activeUntil(rule, now)
     val apps = rule.group.packages.size
+    val sites = rule.group.domains.size
     val appsText = if (apps == 1) stringResource(R.string.rule_one_app) else stringResource(R.string.rule_n_apps, apps)
+    val sitesText = if (sites == 1) stringResource(R.string.rule_one_site) else stringResource(R.string.rule_n_sites, sites)
     val condition = rule.conditions.firstOrNull()?.let { describeCondition(context, it) }.orEmpty()
+    val summary = listOfNotNull(
+        condition,
+        appsText.takeIf { apps > 0 },
+        sitesText.takeIf { sites > 0 },
+    ).joinToString(" · ")
 
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(rule.name, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "$condition · $appsText",
+                    summary,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

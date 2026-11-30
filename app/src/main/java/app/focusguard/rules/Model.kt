@@ -36,7 +36,10 @@ data class Rule(
     val name: String get() = group.name
 }
 
-/** [until] is [LocalDateTime.MAX] when the block never ends on its own. */
-data class Block(val rule: Rule, val until: LocalDateTime) {
+/**
+ * [until] is [LocalDateTime.MAX] when the block never ends on its own.
+ * [website] is the blocked host when the block comes from a website (not from the app itself).
+ */
+data class Block(val rule: Rule, val until: LocalDateTime, val website: String? = null) {
     val forever: Boolean get() = until == LocalDateTime.MAX
 }

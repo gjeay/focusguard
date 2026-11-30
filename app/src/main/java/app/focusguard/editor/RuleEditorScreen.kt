@@ -15,8 +15,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -128,6 +136,41 @@ private fun EditorForm(
                     else stringResource(R.string.change_apps, state.packages.size),
                 )
             }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.section_websites), style = MaterialTheme.typography.titleMedium)
+            state.domains.sorted().forEach { domain ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(domain, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { vm.removeWebsite(domain) }) {
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.remove_website, domain))
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = state.websiteInput,
+                    onValueChange = vm::setWebsiteInput,
+                    placeholder = { Text(stringResource(R.string.website_hint)) },
+                    singleLine = true,
+                    isError = state.websiteError,
+                    supportingText = if (state.websiteError) {
+                        { Text(stringResource(R.string.website_invalid)) }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { vm.addWebsite() }),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(onClick = vm::addWebsite) { Text(stringResource(R.string.add)) }
+            }
+            Text(
+                stringResource(R.string.websites_help),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -33,9 +33,11 @@ internal fun RuleEntity.toRule(): Rule {
     } else {
         Condition.Always
     }
-    val apps = packages.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-    return Rule(id, TargetGroup(name, apps), listOf(condition), enabled)
+    return Rule(id, TargetGroup(name, splitList(packages), splitList(domains)), listOf(condition), enabled)
 }
+
+private fun splitList(value: String): Set<String> =
+    value.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
 internal fun Rule.toEntity(): RuleEntity {
     val schedule = conditions.filterIsInstance<Condition.Schedule>().firstOrNull()
@@ -43,6 +45,7 @@ internal fun Rule.toEntity(): RuleEntity {
         id = id,
         name = name,
         packages = group.packages.sorted().joinToString(","),
+        domains = group.domains.sorted().joinToString(","),
         kind = if (schedule != null) KIND_SCHEDULE else KIND_ALWAYS,
         days = schedule?.let { maskFromDays(it.days) } ?: 0,
         startMinute = schedule?.start?.let { it.hour * 60 + it.minute } ?: 0,
