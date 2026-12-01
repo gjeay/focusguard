@@ -28,22 +28,22 @@ data class ItemStat(
 }
 
 data class StatsSummary(
-    /** Screen time only. */
+    /** Screen time (plus background use only when the "background in totals" setting is on). */
     val totalSeconds: Long,
     val totalOpens: Int,
-    /** Screen time per category. */
+    /** Same as [totalSeconds], per category. */
     val byCategory: Map<Category, Long>,
-    /** Most used first (screen + background). */
+    /** Most used first (same measure as [totalSeconds]). */
     val items: List<ItemStat>,
-    /** Every day from the start to the end of the period, in order (screen time). */
+    /** Every day from the start to the end of the period, in order (same measure as [totalSeconds]). */
     val byDay: List<Pair<LocalDate, Long>>,
-    /** 24 values, screen seconds per hour of the day (summed over the period). */
+    /** 24 values, seconds per hour of the day (summed over the period, same measure). */
     val byHour: List<Long>,
     /** Same days as [byDay], screen time split by category (for stacked columns). */
     val byDayCategory: List<Map<Category, Long>> = emptyList(),
     /** Same 24 hours as [byHour], screen time split by category. */
     val byHourCategory: List<Map<Category, Long>> = emptyList(),
-    /** Background use (audio, mini player). */
+    /** Background use (audio, mini player), always counted apart so it can be shown as "+ …". */
     val totalBackgroundSeconds: Long = 0,
     val byDayBackground: List<Map<Category, Long>> = emptyList(),
     val byHourBackground: List<Map<Category, Long>> = emptyList(),
@@ -58,10 +58,17 @@ object StatsCalculator {
         to: LocalDate,
         categoryOf: (String) -> Category,
         exclude: Set<String> = emptySet(),
+        /**
+         * Background use is never part of screen time (the service only records it for apps that are
+         * not on screen). Off: it is shown apart as "+ …". On: totals, days, hours, split and ranking add it.
+         */
+        backgroundInTotals: Boolean = false,
     ): StatsSummary {
         val kept = rows.filter { it.key !in exclude && it.date >= from && it.date <= to }
         val screen = kept.filter { !it.background }
         val background = kept.filter { it.background }
+        val totalled = if (backgroundInTotals) kept else screen
+        fun counted(i: ItemStat) = i.seconds + if (backgroundInTotals) i.backgroundSeconds else 0L
 
         val items = kept.groupBy { it.key }
             .map { (key, list) ->
@@ -74,16 +81,16 @@ object StatsCalculator {
                 )
             }
             .filter { it.totalSeconds > 0 || it.opens > 0 }
-            .sortedByDescending { it.totalSeconds }
+            .sortedWith(compareByDescending<ItemStat> { counted(it) }.thenByDescending { it.backgroundSeconds })
 
-        val byCategory = Category.values().associateWith { c -> items.filter { it.category == c }.sumOf { it.seconds } }
+        val byCategory = Category.values().associateWith { c -> items.filter { it.category == c }.sumOf { counted(it) } }
 
-        val perDay = screen.groupBy { it.date }.mapValues { (_, list) -> list.sumOf { it.seconds } }
+        val perDay = totalled.groupBy { it.date }.mapValues { (_, list) -> list.sumOf { it.seconds } }
         val days = generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }
             .map { it to (perDay[it] ?: 0L) }.toList()
 
         val perHour = LongArray(24)
-        screen.forEach { if (it.hour in 0..23) perHour[it.hour] += it.seconds }
+        totalled.forEach { if (it.hour in 0..23) perHour[it.hour] += it.seconds }
 
         val categoryByKey = items.associate { it.key to it.category }
         fun split(list: List<UsageRow>): Map<Category, Long> =
@@ -94,7 +101,7 @@ object StatsCalculator {
         val backgroundByHour = background.groupBy { it.hour }
 
         return StatsSummary(
-            totalSeconds = items.sumOf { it.seconds },
+            totalSeconds = items.sumOf { counted(it) },
             totalOpens = items.sumOf { it.opens },
             byCategory = byCategory,
             items = items,

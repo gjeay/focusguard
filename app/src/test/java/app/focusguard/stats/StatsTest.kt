@@ -29,7 +29,8 @@ class StatsTest {
         val s = StatsCalculator.compute(rows, monday, monday, { Category.DISTRACTING })
         assertEquals(600L, s.totalSeconds)
         assertEquals(3200L, s.totalBackgroundSeconds)
-        assertEquals(listOf("app:spotify", "app:yt"), s.items.map { it.key }) // 2000 vs 600 + 1200
+        // Ranked by screen time: background is extra time unless the setting adds it.
+        assertEquals(listOf("app:yt", "app:spotify"), s.items.map { it.key })
         val yt = s.items.first { it.key == "app:yt" }
         assertEquals(600L, yt.seconds)
         assertEquals(1200L, yt.backgroundSeconds)
@@ -37,6 +38,31 @@ class StatsTest {
         assertEquals(600L, s.byHourCategory[9][Category.DISTRACTING])
         assertEquals(1200L, s.byHourBackground[9][Category.DISTRACTING])
         assertEquals(600L, s.byDay[0].second)
+    }
+
+    @Test
+    fun `background in totals when the setting is on`() {
+        val rows = listOf(
+            UsageRow("app:yt", monday, 9, 600, 2),
+            UsageRow("app:yt", monday, 9, 1200, 0, background = true),
+            UsageRow("app:spotify", monday, 22, 2000, 0, background = true),
+        )
+        val s = StatsCalculator.compute(rows, monday, monday, { Category.DISTRACTING }, backgroundInTotals = true)
+        assertEquals(3800L, s.totalSeconds)
+        assertEquals(3200L, s.totalBackgroundSeconds)
+        assertEquals(listOf("app:spotify", "app:yt"), s.items.map { it.key }) // 2000 vs 600 + 1200
+        assertEquals(3800L, s.byCategory[Category.DISTRACTING])
+        assertEquals(1800L, s.byHour[9])
+    }
+
+    @Test
+    fun `category source`() {
+        val mine = mapOf("app:com.unknown.app" to Category.PRODUCTIVE)
+        assertEquals(CategorySource.MANUAL, Categories.sourceOf("app:com.unknown.app", mine))
+        assertEquals(CategorySource.AUTO, Categories.sourceOf("app:com.instagram.android", mine))
+        assertEquals(CategorySource.DEFAULT, Categories.sourceOf("app:com.other.app", mine))
+        assertEquals(CategorySource.AUTO, Categories.sourceOf("web:m.youtube.com", mine))
+        assertEquals(Category.DISTRACTING, Categories.automatic("app:com.instagram.android"))
     }
 
     @Test

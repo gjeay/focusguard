@@ -18,7 +18,10 @@ import kotlinx.coroutines.flow.asStateFlow
  * - deleted: its counted history is removed; [deleted] tells the service to drop what it holds in memory.
  */
 @Singleton
-class StatsPrivacy @Inject constructor(@ApplicationContext context: Context) {
+class StatsPrivacy @Inject constructor(
+    @ApplicationContext context: Context,
+    private val log: ActivityLog,
+) {
     private val prefs = context.getSharedPreferences("stats_privacy", Context.MODE_PRIVATE)
 
     private val _blurred = MutableStateFlow(read(BLURRED))
@@ -30,9 +33,17 @@ class StatsPrivacy @Inject constructor(@ApplicationContext context: Context) {
     private val _deleted = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val deleted: SharedFlow<String> = _deleted.asSharedFlow()
 
-    fun setBlurred(key: String, on: Boolean) = write(BLURRED, _blurred, key, on)
+    fun setBlurred(key: String, on: Boolean) {
+        if (write(BLURRED, _blurred, key, on)) {
+            log.record(key, if (on) ActivityLog.ACTION_BLURRED else ActivityLog.ACTION_UNBLURRED)
+        }
+    }
 
-    fun setHidden(key: String, on: Boolean) = write(HIDDEN, _hidden, key, on)
+    fun setHidden(key: String, on: Boolean) {
+        if (write(HIDDEN, _hidden, key, on)) {
+            log.record(key, if (on) ActivityLog.ACTION_HIDDEN else ActivityLog.ACTION_UNHIDDEN)
+        }
+    }
 
     fun announceDeleted(key: String) {
         _deleted.tryEmit(key)
@@ -40,10 +51,13 @@ class StatsPrivacy @Inject constructor(@ApplicationContext context: Context) {
 
     private fun read(name: String): Set<String> = prefs.getStringSet(name, emptySet()).orEmpty().toSet()
 
-    private fun write(name: String, flow: MutableStateFlow<Set<String>>, key: String, on: Boolean) {
+    /** True if something changed. */
+    private fun write(name: String, flow: MutableStateFlow<Set<String>>, key: String, on: Boolean): Boolean {
         val next = if (on) flow.value + key else flow.value - key
+        if (next == flow.value) return false
         prefs.edit().putStringSet(name, next).apply()
         flow.value = next
+        return true
     }
 
     private companion object {

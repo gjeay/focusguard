@@ -1,5 +1,6 @@
 package app.focusguard.setup
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,7 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.focusguard.R
 
-/** Onboarding and health check in one screen: every step shows its live state. */
+/** Onboarding and authorization check in one screen: every step shows its live state. */
 @Composable
 fun SetupScreen(
     steps: List<SetupStep>,
@@ -37,6 +38,8 @@ fun SetupScreen(
     onContinue: () -> Unit,
     onOpenNetworkSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    /** "Set up FocusGuard" the first time, "Authorization check" from Settings. */
+    @StringRes title: Int = R.string.setup_title,
 ) {
     val doneCount = steps.count { it.done }
     LazyColumn(
@@ -46,7 +49,7 @@ fun SetupScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(title), style = MaterialTheme.typography.headlineSmall)
                 Text(
                     stringResource(R.string.setup_progress, doneCount, steps.size),
                     style = MaterialTheme.typography.bodyMedium,

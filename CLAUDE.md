@@ -50,7 +50,7 @@ OxygenOS kills background apps aggressively. The onboarding must guide the user 
 4. Battery: set to **Unrestricted** / disable battery optimization.
 5. Allowing auto-launch and locking the app in Recents.
 6. Notification permission (for the foreground service).
-Include a "Health check" screen that shows which permissions are missing.
+Include an "Authorization check" screen (formerly "Health check", opened from Settings → Global) that shows which permissions are missing.
 
 ## Part 2: Analytics and reviews
 
@@ -94,6 +94,16 @@ M3 finished + M4 built 2026-11-30 (Room v3):
 - Stats privacy (2026-11-30, `data/StatsPrivacy.kt`, prefs): long press an item in Stats → blur name (Modifier.blur, dots before Android 12), hide from stats (left out of totals/charts/list, "Hidden from stats" section to show again), delete its history (DB rows app/web/bg; the service also drops today's in-memory counts via `StatsPrivacy.deleted`). Rule budgets are never affected.
 - Room v6 (2026-11-30): rule `position` (order on the Rules screen; `RuleRepository.save` keeps it, new rules go last). Long press a rule card → move up/down, duplicate (placed under the original, "(copy)"), delete (confirm). Rule cards show a state stripe + badge: On green, Paused amber, Blocking now red, Off grey/faded.
 M5 built 2026-11-30 (Room v4): Stats tab (bottom bar Rules / Stats). Today / This week: screen time, opens, distracting/neutral/productive split, chart by hour or by day, top 5 with category picker. Pure logic in `stats/` (tested). Categories: user choice (table `categories`) > built-in list (`stats/Categories.kt`) > neutral; M6 adds AI classification for unknown items. Launchers and FocusGuard are left out.
+Settings + Stats v2 built 2026-12-01 (Room v7: tables `targets`, `activity_log`):
+- Rule badge "On" renamed "Not blocking" (still green).
+- Settings screen opens from the gear icon at the top right of Rules and Stats (no extra tab). Three sections: **Rules settings** (Background apps, Private DNS tip), **Stats settings** (background-in-totals switch, screen-time targets, log of blocked / paused / hidden / blurred items, App categories), **Global settings** (Authorization check, notification switches + Android notification settings).
+- App categories: every launcher app (manifest `<queries>` LAUNCHER), refreshed when apps are installed/removed (`AppCatalog.changes`). Source shown: Default (neutral, unknown) / Set automatically (built-in list, later AI) / Changed by you; "Back to automatic" removes the hand-made choice. Same `categories` table as the Stats picker, so both sides update each other at once.
+- Targets (`stats/Targets.kt`, pure + tested): daily / weekly / monthly, counting all apps, distracting only, or one app. Tracking only, never block. Stats: Today view = daily targets vs today; week/month views = weekly ÷ 7 or monthly ÷ days in month (plus daily targets) vs the daily average. App targets sorted most over first. Hidden items are not counted (same as totals).
+- Comparisons (`stats/Comparisons.kt`, pure + tested), like for like: today vs yesterday until the same time, week so far vs the same days last week, month so far vs the same days last month (all of last month if it is shorter). Usage is stored per hour, so the hour in progress is pro-rated on the previous day. Shown as "+25 min (+12%)", green = less, red = more. Week/month views show the daily average.
+- Background use is never part of screen time (`tick()` records it only for apps not on screen). Stats show it as "45 min + 20 min background" and leave it out of totals, chart, ranking, comparisons, trends and targets unless Settings → "Add background use to totals" is on (`AppSettings`). Rule daily budgets still count screen + background (unchanged).
+- Activity log (30 days): block screen starts (app, or website host, never the address-bar text), background players paused, hide/unhide, blur/unblur. Blurred names stay blurred in the log.
+- Notification switches: "1 minute left" warning and "playback paused" message (service reads `AppSettings`).
+- Weekly/monthly review settings wait for M6 (a note says so in Settings).
 
 ## Conventions
 - Kotlin, MVVM, Hilt for dependency injection, Room, Coroutines/Flow.

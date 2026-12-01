@@ -33,6 +33,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -58,13 +61,20 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.focusguard.R
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import app.focusguard.apps.AppInfo
+import app.focusguard.ui.formatChange
+import app.focusguard.ui.formatHours
+import app.focusguard.ui.formatTime
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
 fun StatsScreen(
-    onOpenBackgroundApps: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     vm: StatsViewModel = hiltViewModel(),
 ) {
@@ -86,7 +96,9 @@ fun StatsScreen(
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onOpenBackgroundApps) { Text(stringResource(R.string.background_apps)) }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_open))
+                }
             }
         }
         item {
@@ -126,7 +138,8 @@ fun StatsScreen(
         if (selectedKey != null && trend != null) {
             item { SelectedCard(selectedKey, trend, backgroundOverrides, selectedKey in blurred, vm) }
         }
-        item { TotalCard(current.summary, showSplit = selectedKey == null && current.filter == null) }
+        item { TotalCard(current, showSplit = selectedKey == null && current.filter == null) }
+        if (current.targets.isNotEmpty()) item { TargetsCard(current, blurred, vm) }
         item { ChartCard(current) }
         item {
             Text(
@@ -173,7 +186,7 @@ fun StatsScreen(
  * Fixed colours, the same in the split bar, the stacked columns and the list (they do not follow
  * the phone's theme). Neutral is teal so it does not blend with grey backgrounds and app icons.
  */
-private fun categoryColor(category: Category): Color = when (category) {
+internal fun categoryColor(category: Category): Color = when (category) {
     Category.DISTRACTING -> Color(0xFFF57C00) // orange
     Category.NEUTRAL -> Color(0xFF26A69A) // teal
     Category.PRODUCTIVE -> Color(0xFF1E88E5) // blue
@@ -183,7 +196,7 @@ private fun categoryColor(category: Category): Color = when (category) {
 private val STACK_ORDER = listOf(Category.PRODUCTIVE, Category.NEUTRAL, Category.DISTRACTING)
 
 @Composable
-private fun categoryName(category: Category): String = stringResource(
+internal fun categoryName(category: Category): String = stringResource(
     when (category) {
         Category.DISTRACTING -> R.string.cat_distracting
         Category.NEUTRAL -> R.string.cat_neutral
@@ -193,11 +206,15 @@ private fun categoryName(category: Category): String = stringResource(
 
 /** Name and icon of an app, or the domain for a website. */
 @Composable
-private fun rememberItemInfo(key: String, vm: StatsViewModel): Pair<String, AppInfo?> {
+private fun rememberItemInfo(key: String, vm: StatsViewModel): Pair<String, AppInfo?> =
+    rememberItemInfo(key) { vm.appInfo(it) }
+
+@Composable
+internal fun rememberItemInfo(key: String, load: suspend (String) -> AppInfo?): Pair<String, AppInfo?> {
     val isApp = key.startsWith("app:")
     val name = key.substringAfter(':')
     val info by produceState(initialValue = null as AppInfo?, key) {
-        value = if (isApp) vm.appInfo(name) else null
+        value = if (isApp) load(name) else null
     }
     return (info?.label ?: name) to info
 }
@@ -206,7 +223,7 @@ private fun rememberItemInfo(key: String, vm: StatsViewModel): Pair<String, AppI
 private val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
 @Composable
-private fun ItemIcon(name: String, info: AppInfo?, size: Int = 36, blurred: Boolean = false) {
+internal fun ItemIcon(name: String, info: AppInfo?, size: Int = 36, blurred: Boolean = false) {
     val icon = info?.icon
     val blur = if (blurred) Modifier.blur(8.dp) else Modifier
     if (icon != null && (!blurred || canBlur)) {
@@ -223,7 +240,7 @@ private fun ItemIcon(name: String, info: AppInfo?, size: Int = 36, blurred: Bool
 
 /** The app or website name, blurred when the user chose so. */
 @Composable
-private fun ItemName(label: String, blurred: Boolean, style: androidx.compose.ui.text.TextStyle) {
+internal fun ItemName(label: String, blurred: Boolean, style: androidx.compose.ui.text.TextStyle) {
     when {
         !blurred -> Text(label, style = style, maxLines = 1)
         canBlur -> Text(label, style = style, maxLines = 1, modifier = Modifier.blur(10.dp))
@@ -300,11 +317,28 @@ private fun TrendLine(label: String, value: String) {
 }
 
 @Composable
-private fun TotalCard(s: StatsSummary, showSplit: Boolean) {
+private fun TotalCard(ui: StatsUi, showSplit: Boolean) {
+    val s = ui.summary
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.stats_screen_time), style = MaterialTheme.typography.labelLarge)
             Text(formatHours(s.totalSeconds), style = MaterialTheme.typography.displaySmall)
+            val average = ui.dailyAverageSeconds
+            if (average != null) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        "${stringResource(R.string.stats_daily_average)}: ${formatHours(average)}",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.stats_avg_days, ui.elapsedDays),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            ChangeLine(ui)
             Text(
                 stringResource(R.string.stats_opens, s.totalOpens),
                 style = MaterialTheme.typography.bodyMedium,
@@ -312,12 +346,125 @@ private fun TotalCard(s: StatsSummary, showSplit: Boolean) {
             )
             if (s.totalBackgroundSeconds > 0) {
                 Text(
-                    stringResource(R.string.stats_background_total, formatHours(s.totalBackgroundSeconds)),
+                    stringResource(
+                        if (ui.backgroundInTotals) R.string.stats_background_included else R.string.stats_background_total,
+                        formatHours(s.totalBackgroundSeconds),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
             if (showSplit) CategorySplit(s)
         }
+    }
+}
+
+/** Green = less screen time than before (or under target), red = more (or over). */
+private val LESS = Color(0xFF2E7D32)
+private val MORE = Color(0xFFC62828)
+
+private fun changeColor(diff: Long): Color? = when {
+    diff < 0 -> LESS
+    diff > 0 -> MORE
+    else -> null
+}
+
+/** "+25 min (+12%) vs yesterday until 14:00", like for like. */
+@Composable
+private fun ChangeLine(ui: StatsUi) {
+    val change = ui.change
+    if (change.previous == 0L && change.current == 0L) return
+    if (change.previous == 0L) {
+        Text(
+            stringResource(R.string.cmp_none),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    val today = LocalDate.now()
+    val label = when (ui.period) {
+        Period.TODAY -> stringResource(R.string.cmp_today, formatTime(LocalTime.now()))
+        Period.WEEK -> stringResource(R.string.cmp_week, today.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH))
+        Period.MONTH ->
+            if (today.dayOfMonth > today.minusMonths(1).lengthOfMonth()) stringResource(R.string.cmp_month_full)
+            else stringResource(R.string.cmp_month, ordinal(today.dayOfMonth))
+    }
+    Column {
+        Text(
+            formatChange(change.diff, change.percent),
+            style = MaterialTheme.typography.titleSmall,
+            color = changeColor(change.diff) ?: MaterialTheme.colorScheme.onSurface,
+        )
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st. */
+private fun ordinal(n: Int): String {
+    val suffix = if (n % 100 in 11..13) "th" else when (n % 10) {
+        1 -> "st"
+        2 -> "nd"
+        3 -> "rd"
+        else -> "th"
+    }
+    return "$n$suffix"
+}
+
+/** Targets of this view: all apps and distracting first, then apps from most over target to least. */
+@Composable
+private fun TargetsCard(ui: StatsUi, blurred: Set<String>, vm: StatsViewModel) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.stats_targets), style = MaterialTheme.typography.titleMedium)
+            ui.targets.forEach { TargetRow(it, ui.period, blurred, vm) }
+            Text(
+                stringResource(R.string.stats_targets_help),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** "YouTube: 1 h 20 min / 30 min target, +50 min (+167%)" with a progress bar. */
+@Composable
+private fun TargetRow(p: TargetProgress, view: Period, blurred: Set<String>, vm: StatsViewModel) {
+    val t = p.target
+    val key = t.key
+    val isBlurred = key != null && key in blurred
+    val appName = if (key != null) rememberItemInfo(key, vm).first else ""
+    val name = when (t.scope) {
+        TargetScope.ALL -> stringResource(R.string.target_scope_all)
+        TargetScope.DISTRACTING -> stringResource(R.string.target_scope_distracting)
+        TargetScope.APP -> appName
+    }
+    val amount = if (view == Period.TODAY) {
+        stringResource(R.string.target_line, formatHours(p.usedSeconds), formatHours(p.limitSeconds))
+    } else {
+        stringResource(R.string.target_line_avg, formatHours(p.usedSeconds), formatHours(p.limitSeconds))
+    }
+    val source = when (t.period) {
+        TargetPeriod.DAY -> if (view == Period.TODAY) null else stringResource(R.string.target_daily)
+        TargetPeriod.WEEK -> stringResource(R.string.target_from_week, formatHours(t.minutes * 60L))
+        TargetPeriod.MONTH ->
+            stringResource(R.string.target_from_month, formatHours(t.minutes * 60L), LocalDate.now().lengthOfMonth())
+    }
+    val color = if (p.over) MORE else LESS
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { ItemName(name, isBlurred, MaterialTheme.typography.bodyLarge) }
+            Text(formatChange(p.diff, p.percent), style = MaterialTheme.typography.titleSmall, color = color)
+        }
+        LinearProgressIndicator(
+            progress = { p.ratio.coerceIn(0f, 1f) },
+            color = color,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            listOfNotNull(amount, source).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -350,7 +497,12 @@ private fun CategorySplit(s: StatsSummary) {
 private fun ChartCard(ui: StatsUi) {
     val byDay = ui.period != Period.TODAY
     val stacks = if (byDay) ui.summary.byDayCategory else ui.summary.byHourCategory
-    val backgroundStacks = if (byDay) ui.summary.byDayBackground else ui.summary.byHourBackground
+    // Background use is drawn (lighter, on top) only when the setting adds it to the totals.
+    val backgroundStacks = when {
+        !ui.backgroundInTotals -> emptyList()
+        byDay -> ui.summary.byDayBackground
+        else -> ui.summary.byHourBackground
+    }
     // Column height = screen + background, so both share one scale.
     val values = stacks.indices.map { i ->
         stacks[i].values.sum() + backgroundStacks.getOrNull(i).orEmpty().values.sum()
@@ -420,11 +572,13 @@ private fun ChartCard(ui: StatsUi) {
                     }
                 }
             }
-            Text(
-                stringResource(R.string.stats_lighter_background),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (ui.backgroundInTotals) {
+                Text(
+                    stringResource(R.string.stats_lighter_background),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -492,19 +646,21 @@ private fun ItemRow(item: ItemStat, selected: Boolean, blurred: Boolean, vm: Sta
                     },
                 )
             }
+            // Background use is extra time (never part of screen time): "45 min + 20 min background".
             Text(
-                stringResource(R.string.stats_item_line, formatHours(item.seconds), item.opens),
+                if (item.backgroundSeconds > 0) {
+                    stringResource(
+                        R.string.stats_item_line_bg,
+                        formatHours(item.seconds),
+                        formatHours(item.backgroundSeconds),
+                        item.opens,
+                    )
+                } else {
+                    stringResource(R.string.stats_item_line, formatHours(item.seconds), item.opens)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // Background use on its own line, under time and opens.
-            if (item.backgroundSeconds > 0) {
-                Text(
-                    stringResource(R.string.stats_item_background, formatHours(item.backgroundSeconds)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
         Box {
             TextButton(onClick = { menu = true }) {
@@ -551,15 +707,4 @@ private fun DeleteHistoryDialog(label: String, onDismiss: () -> Unit, onDelete: 
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
-}
-
-/** "2 h 15 min", "45 min", "30 s". */
-private fun formatHours(seconds: Long): String {
-    val h = seconds / 3600
-    val m = (seconds % 3600) / 60
-    return when {
-        h > 0 -> "$h h $m min"
-        m > 0 -> "$m min"
-        else -> "$seconds s"
-    }
 }

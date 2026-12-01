@@ -29,12 +29,15 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.focusguard.MainActivity
 import app.focusguard.R
+import app.focusguard.data.ActivityLog
+import app.focusguard.data.AppSettings
 import app.focusguard.data.BackgroundApps
 import app.focusguard.data.BlocklistRepository
 import app.focusguard.data.RuleRepository
 import app.focusguard.data.StatsPrivacy
 import app.focusguard.data.UsageRepository
 import app.focusguard.data.UsageSlotEntity
+import app.focusguard.rules.Block
 import app.focusguard.rules.Condition
 import app.focusguard.rules.Rule
 import app.focusguard.rules.RuleEngine
@@ -74,6 +77,8 @@ class FocusAccessibilityService : AccessibilityService() {
     @Inject lateinit var liveUsage: LiveUsage
     @Inject lateinit var backgroundApps: BackgroundApps
     @Inject lateinit var statsPrivacy: StatsPrivacy
+    @Inject lateinit var activityLog: ActivityLog
+    @Inject lateinit var settings: AppSettings
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var rules: List<Rule> = emptyList()
@@ -109,6 +114,8 @@ class FocusAccessibilityService : AccessibilityService() {
     /** Rules blocking what is in front: time on the block screen is not counted. */
     private var blockedRuleIds: Set<Long> = emptySet()
     private val lastWarning = HashMap<Long, LocalDateTime>()
+    /** "item|rule" of the block screen shown now, so each block is logged once (Settings → Stats). */
+    private var loggedBlock: String? = null
 
     private var lastUrlRead = 0L
     private var trailingUrlRead: Job? = null
@@ -356,6 +363,7 @@ class FocusAccessibilityService : AccessibilityService() {
             }
         }
         if (block != null) overlay?.show(block, now) else overlay?.hide()
+        logBlock(block, pkg, host)
         // A background player cannot be covered by the block screen: pause it instead.
         bgBlocks.forEach { (app, b) -> pauseApp(app, b.rule.name, playing[app]) }
         if (block == null) warnIfAlmostOut(matching + bgMatching, now)
@@ -390,7 +398,25 @@ class FocusAccessibilityService : AccessibilityService() {
         } else {
             return
         }
-        Toast.makeText(this, getString(R.string.background_paused, ruleName), Toast.LENGTH_LONG).show()
+        activityLog.record("app:$app", ActivityLog.ACTION_PAUSED, ruleName)
+        if (settings.pauseMessages.value) {
+            Toast.makeText(this, getString(R.string.background_paused, ruleName), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /**
+     * Logs the start of each block screen (not every tick while it stays up). Only the app or the
+     * website host is logged, never the address-bar text (search words stay in memory only).
+     */
+    private fun logBlock(block: Block?, pkg: String?, host: String?) {
+        val item = when {
+            block == null || pkg == null -> null
+            block.website != null && host != null -> "web:$host"
+            else -> "app:$pkg"
+        }
+        val key = item?.let { "$it|${block?.rule?.id}" }
+        if (item != null && key != loggedBlock) activityLog.record(item, ActivityLog.ACTION_BLOCKED, block?.rule?.name.orEmpty())
+        loggedBlock = key
     }
 
     private fun usageOf(rule: Rule, now: LocalDateTime): RuleUsage {
@@ -408,6 +434,7 @@ class FocusAccessibilityService : AccessibilityService() {
 
     /** "1 minute left" once, when a daily budget or a session is about to run out. */
     private fun warnIfAlmostOut(matching: Set<Long>, now: LocalDateTime) {
+        if (!settings.limitWarnings.value) return
         for (rule in rules) {
             if (rule.id !in matching) continue
             val left = RuleEngine.secondsLeft(rule, usageOf(rule, now)) ?: continue

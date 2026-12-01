@@ -28,6 +28,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -116,7 +118,7 @@ class RulesViewModel @Inject constructor(
 
 @Composable
 fun HomeScreen(
-    onHealthCheck: () -> Unit,
+    onOpenSettings: () -> Unit,
     onNewRule: () -> Unit,
     onEditRule: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -145,7 +147,9 @@ fun HomeScreen(
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onHealthCheck) { Text(stringResource(R.string.health_check)) }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_open))
+                    }
                 }
             }
             if (rules.isEmpty()) {

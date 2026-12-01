@@ -19,6 +19,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.stringResource
+import app.focusguard.settings.SettingsScreen
 import app.focusguard.stats.BackgroundAppsScreen
 import app.focusguard.stats.StatsScreen
 import androidx.compose.runtime.Composable
@@ -56,6 +57,8 @@ private sealed interface Screen {
     data object Home : Screen
     data object Stats : Screen
     data object BackgroundApps : Screen
+    /** Gear icon, top right of Rules and Stats. */
+    data object Settings : Screen
     data object Setup : Screen
     /** ruleId 0 = new rule. */
     data class Editor(val ruleId: Long) : Screen
@@ -78,6 +81,14 @@ private fun AppRoot(setupVm: SetupViewModel = hiltViewModel()) {
     }
 
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+    /** Tab to go back to when Settings is closed. */
+    var settingsFrom by remember { mutableStateOf<Screen>(Screen.Home) }
+    /** The authorization check was opened from Settings (not the first setup). */
+    var setupFromSettings by remember { mutableStateOf(false) }
+    val openSettings = { from: Screen ->
+        settingsFrom = from
+        screen = Screen.Settings
+    }
     val allDone = steps.all { it.done }
     val current = if (!allDone) Screen.Setup else screen
 
@@ -104,7 +115,11 @@ private fun AppRoot(setupVm: SetupViewModel = hiltViewModel()) {
         val modifier = Modifier.padding(padding)
         when (current) {
             Screen.Setup -> {
-                BackHandler(enabled = allDone) { screen = Screen.Home }
+                val back = {
+                    screen = if (setupFromSettings) Screen.Settings else Screen.Home
+                    setupFromSettings = false
+                }
+                BackHandler(enabled = allDone) { back() }
                 SetupScreen(
                     steps = steps,
                     onOpen = { id ->
@@ -115,7 +130,8 @@ private fun AppRoot(setupVm: SetupViewModel = hiltViewModel()) {
                         }
                     },
                     onConfirm = setupVm::setConfirmed,
-                    onContinue = { screen = Screen.Home },
+                    onContinue = { back() },
+                    title = if (setupFromSettings) R.string.health_check else R.string.setup_title,
                     onOpenNetworkSettings = { SetupIntents.open(context, SetupIntents.networkSettings()) },
                     modifier = modifier,
                 )
@@ -127,14 +143,28 @@ private fun AppRoot(setupVm: SetupViewModel = hiltViewModel()) {
             )
             Screen.Stats -> {
                 BackHandler { screen = Screen.Home }
-                StatsScreen(onOpenBackgroundApps = { screen = Screen.BackgroundApps }, modifier = modifier)
+                StatsScreen(onOpenSettings = { openSettings(Screen.Stats) }, modifier = modifier)
             }
             Screen.BackgroundApps -> {
-                BackHandler { screen = Screen.Stats }
-                BackgroundAppsScreen(onDone = { screen = Screen.Stats }, modifier = modifier)
+                BackHandler { screen = Screen.Settings }
+                BackgroundAppsScreen(onDone = { screen = Screen.Settings }, modifier = modifier)
+            }
+            Screen.Settings -> {
+                BackHandler { screen = settingsFrom }
+                SettingsScreen(
+                    permissionsDone = steps.count { it.done },
+                    permissionsTotal = steps.size,
+                    onOpenAuthorizationCheck = {
+                        setupFromSettings = true
+                        screen = Screen.Setup
+                    },
+                    onOpenBackgroundApps = { screen = Screen.BackgroundApps },
+                    onDone = { screen = settingsFrom },
+                    modifier = modifier,
+                )
             }
             Screen.Home -> HomeScreen(
-                onHealthCheck = { screen = Screen.Setup },
+                onOpenSettings = { openSettings(Screen.Home) },
                 onNewRule = { screen = Screen.Editor(0) },
                 onEditRule = { screen = Screen.Editor(it) },
                 modifier = modifier,

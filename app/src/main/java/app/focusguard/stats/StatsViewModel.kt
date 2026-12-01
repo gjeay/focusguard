@@ -4,12 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.focusguard.apps.AppCatalog
 import app.focusguard.apps.AppInfo
+import app.focusguard.data.AppSettings
 import app.focusguard.data.BackgroundApps
 import app.focusguard.data.StatsPrivacy
+import app.focusguard.data.TargetRepository
 import app.focusguard.data.UsageRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.temporal.TemporalAdjusters
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,8 +21,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-enum class Period { TODAY, WEEK, MONTH }
 
 data class StatsUi(
     val period: Period,
@@ -34,6 +35,16 @@ data class StatsUi(
     val trend: ItemTrend?,
     /** Items hidden from Stats that have usage in this period, to show them again. */
     val hiddenItems: List<String>,
+    /** This period so far against the same stretch of the previous one (what [summary] shows). */
+    val change: Change,
+    /** Week and month views: average per day so far. */
+    val dailyAverageSeconds: Long?,
+    /** Days the average is based on. */
+    val elapsedDays: Int,
+    /** Screen-time targets for this view, worst app targets first. */
+    val targets: List<TargetProgress>,
+    /** Setting: background use added to totals, comparisons and targets. */
+    val backgroundInTotals: Boolean,
 )
 
 @HiltViewModel
@@ -42,6 +53,8 @@ class StatsViewModel @Inject constructor(
     private val catalog: AppCatalog,
     private val backgroundApps: BackgroundApps,
     private val privacy: StatsPrivacy,
+    targetRepository: TargetRepository,
+    settings: AppSettings,
 ) : ViewModel() {
 
     /** The user's changes to "count background use" (the rest follows the defaults). */
@@ -85,30 +98,52 @@ class StatsViewModel @Inject constructor(
 
     private val rowsAndHidden = combine(usage.observeItems(loadFrom, today), privacy.hidden) { rows, hidden -> rows to hidden }
 
+    private data class Inputs(
+        val mine: Map<String, Category>,
+        val targets: List<ScreenTarget>,
+        val backgroundInTotals: Boolean,
+    )
+
+    /** Categories are read from the same table as Settings → App categories: a change on either side shows on both. */
+    private val inputs = combine(usage.observeCategories(), targetRepository.observeTargets(), settings.backgroundInTotals) { mine, targets, bg ->
+        Inputs(mine, targets, bg)
+    }
+
     val stats: StateFlow<StatsUi?> = combine(
         rowsAndHidden,
-        usage.observeCategories(),
+        inputs,
         period,
         filter,
         selected,
-    ) { (allRows, hidden), mine, p, cat, key ->
+    ) { (allRows, hidden), input, p, cat, key ->
+        // Stays on the day the screen was opened, like the period ranges.
+        val now = LocalDateTime.now().let { if (it.toLocalDate() == today) it else today.atTime(23, 59, 59) }
         val counted = allRows.filter { it.key !in excluded }
         val rows = counted.filter { it.key !in hidden }
         val (from, to) = range(p)
         val hiddenItems = counted.filter { it.key in hidden && it.date in from..to }.map { it.key }.distinct().sorted()
-        val categoryOf = { k: String -> Categories.of(k, mine) }
+        val categoryOf = { k: String -> Categories.of(k, input.mine) }
         val inCategory = if (cat == null) rows else rows.filter { categoryOf(it.key) == cat }
         val shown = if (key == null) inCategory else rows.filter { it.key == key }
+        val bg = input.backgroundInTotals
+        // Comparisons and targets: screen time only, unless the setting adds background use.
+        fun totalled(list: List<UsageRow>) = if (bg) list else list.filter { !it.background }
+        val summary = StatsCalculator.compute(shown, from, to, categoryOf, backgroundInTotals = bg)
         StatsUi(
             period = p,
             from = from,
             to = to,
-            summary = StatsCalculator.compute(shown, from, to, categoryOf),
-            items = StatsCalculator.compute(inCategory, from, to, categoryOf).items,
+            summary = summary,
+            items = StatsCalculator.compute(inCategory, from, to, categoryOf, backgroundInTotals = bg).items,
             filter = cat,
             selectedKey = key,
-            trend = key?.let { k -> Trends.of(rows.filter { it.key == k }, today, rows.minOfOrNull { it.date }) },
+            trend = key?.let { k -> Trends.of(totalled(rows.filter { it.key == k }), today, rows.minOfOrNull { it.date }) },
             hiddenItems = hiddenItems,
+            change = Comparisons.compare(totalled(shown), p, now),
+            dailyAverageSeconds = if (p == Period.TODAY) null else Comparisons.dailyAverage(summary.totalSeconds, p, today),
+            elapsedDays = Comparisons.elapsedDays(p, today),
+            targets = TargetsCalc.evaluate(input.targets, totalled(rows), p, today, categoryOf),
+            backgroundInTotals = bg,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 

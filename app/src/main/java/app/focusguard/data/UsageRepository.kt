@@ -39,6 +39,9 @@ class UsageRepository @Inject constructor(
     suspend fun setCategory(key: String, category: Category) =
         categoryDao.save(CategoryEntity(key, category.name))
 
+    /** Removes the user's own category: the item goes back to the automatic one. */
+    suspend fun clearCategory(key: String) = categoryDao.delete(key)
+
     /** Deletes the Stats history of "app:<package>" (screen + background) or "web:<domain>". */
     suspend fun deleteItem(key: String) {
         val item = key.substringAfter(':')

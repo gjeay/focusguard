@@ -30,6 +30,25 @@ fun formatDuration(seconds: Long): String {
     }
 }
 
+/** "2 h 15 min", "45 min", "30 s". Negative values get a minus sign. */
+fun formatHours(seconds: Long): String {
+    if (seconds < 0) return "-" + formatHours(-seconds)
+    val h = seconds / 3600
+    val m = (seconds % 3600) / 60
+    return when {
+        h > 0 -> "$h h $m min"
+        m > 0 -> "$m min"
+        else -> "$seconds s"
+    }
+}
+
+/** "+25 min (+12%)", "-1 h 5 min (-30%)", "+25 min" when there is no percentage. */
+fun formatChange(diffSeconds: Long, percent: Int?): String {
+    val sign = if (diffSeconds > 0) "+" else ""
+    val pct = percent?.let { " (${if (it > 0) "+" else ""}$it%)" }.orEmpty()
+    return sign + formatHours(diffSeconds) + pct
+}
+
 /** Short text for a rule card: "Mon–Fri 22:00–07:00", "5 min a day", "3 opens a day"… */
 fun describeCondition(context: Context, condition: Condition): String = when (condition) {
     Condition.Always -> context.getString(R.string.always_blocked)

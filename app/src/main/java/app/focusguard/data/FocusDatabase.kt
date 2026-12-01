@@ -14,8 +14,11 @@ import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
 @Database(
-    entities = [RuleEntity::class, UsageSlotEntity::class, BlockedDomain::class, CategoryEntity::class],
-    version = 6,
+    entities = [
+        RuleEntity::class, UsageSlotEntity::class, BlockedDomain::class, CategoryEntity::class,
+        TargetEntity::class, ActivityEntity::class,
+    ],
+    version = 7,
     exportSchema = false,
 )
 abstract class FocusDatabase : RoomDatabase() {
@@ -23,6 +26,8 @@ abstract class FocusDatabase : RoomDatabase() {
     abstract fun usageDao(): UsageDao
     abstract fun blocklistDao(): BlocklistDao
     abstract fun categoryDao(): CategoryDao
+    abstract fun targetDao(): TargetDao
+    abstract fun activityDao(): ActivityDao
 }
 
 /** v4 (M5): the user's categories (distracting / neutral / productive). */
@@ -70,6 +75,20 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+/** v7: screen-time targets, and the log of blocked / hidden / blurred apps. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS targets (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "period TEXT NOT NULL, scope TEXT NOT NULL, packageName TEXT NOT NULL, minutes INTEGER NOT NULL)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "item TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL, at INTEGER NOT NULL)",
+        )
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -77,7 +96,7 @@ object DatabaseModule {
     @Singleton
     fun database(@ApplicationContext context: Context): FocusDatabase =
         Room.databaseBuilder(context, FocusDatabase::class.java, "focusguard.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             .build()
 
     @Provides
@@ -88,4 +107,10 @@ object DatabaseModule {
 
     @Provides
     fun categoryDao(db: FocusDatabase): CategoryDao = db.categoryDao()
+
+    @Provides
+    fun targetDao(db: FocusDatabase): TargetDao = db.targetDao()
+
+    @Provides
+    fun activityDao(db: FocusDatabase): ActivityDao = db.activityDao()
 }

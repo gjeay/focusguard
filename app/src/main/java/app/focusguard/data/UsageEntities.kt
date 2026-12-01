@@ -53,6 +53,10 @@ interface CategoryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun save(category: CategoryEntity)
+
+    /** Back to the automatic category. */
+    @Query("DELETE FROM categories WHERE item = :item")
+    suspend fun delete(item: String)
 }
 
 /** One domain of the adult-content blocklist. */

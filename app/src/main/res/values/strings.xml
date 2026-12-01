@@ -26,7 +26,7 @@
     <string name="action_confirm">I did it</string>
     <string name="action_undo">Mark as not done</string>
 
-    <string name="health_check">Health check</string>
+    <string name="health_check">Authorization check</string>
     <string name="home_empty_title">No rules yet</string>
     <string name="home_empty_body">Tap New rule to block an app or a website, all the time or with limits (minutes per day, opens, sessions, hours). Later, long press a rule to move, duplicate or delete it.</string>
     <string name="new_rule">New rule</string>
@@ -34,7 +34,7 @@
     <string name="rule_one_app">1 app</string>
     <string name="rule_n_apps">%1$d apps</string>
     <string name="blocking_now">Blocking now</string>
-    <string name="rule_state_on">On</string>
+    <string name="rule_state_on">Not blocking</string>
     <string name="rule_move_up">Move up</string>
     <string name="rule_move_down">Move down</string>
     <string name="rule_duplicate">Duplicate</string>
@@ -104,8 +104,9 @@
     <string name="background_count">Count background use</string>
     <string name="background_count_help">Audio or mini player while not on screen, screen on or off.</string>
     <string name="done">Done</string>
-    <string name="stats_background_total">+ %1$s in background (audio, mini player)</string>
-    <string name="stats_item_background">+ %1$s in background</string>
+    <string name="stats_background_total">+ %1$s in background (audio, mini player), not in the total</string>
+    <string name="stats_background_included">Includes %1$s in background (audio, mini player)</string>
+    <string name="stats_item_line_bg">%1$s + %2$s background · %3$d opens</string>
     <string name="stats_lighter_background">Lighter part of a column = background use.</string>
 
     <string name="adult_list_title">Adult websites list</string>
@@ -157,7 +158,7 @@
     <string name="trend_avg_day">Average per day</string>
     <string name="trend_this_month">This month</string>
     <string name="trend_last_month">Last month (%1$s)</string>
-    <string name="trend_based_on">Screen and background use together. Averages based on the last %1$d days counted (up to 28).</string>
+    <string name="trend_based_on">Averages based on the last %1$d days counted (up to 28).</string>
     <string name="stats_footer">Counted on this phone only, while the screen is on and unlocked. Home screen and FocusGuard are not counted. Updates every 30 seconds.</string>
     <string name="cat_distracting">Distracting</string>
     <string name="cat_neutral">Neutral</string>
@@ -189,4 +190,86 @@
     <string name="add">Add</string>
     <string name="rule_one_site">1 website</string>
     <string name="rule_n_sites">%1$d websites</string>
+
+    <!-- Settings (gear icon, top right) -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_open">Settings</string>
+    <string name="settings_rules">Rules settings</string>
+    <string name="settings_rules_help">How rules and blocking work.</string>
+    <string name="settings_background_apps_help">Which apps count audio and mini player use while not on screen. Daily limits in rules count it too, and a blocked app's player is paused.</string>
+    <string name="settings_stats">Stats settings</string>
+    <string name="settings_stats_help">Analytics, targets, categories and what was blocked, hidden or blurred.</string>
+    <string name="settings_global">Global settings</string>
+    <string name="open">Open</string>
+
+    <string name="settings_bg_in_totals">Add background use to totals</string>
+    <string name="settings_bg_in_totals_help">Background audio and mini player time is never part of screen time. Off: shown apart, as “45 min + 20 min background”. On: added to totals, comparisons and targets.</string>
+    <string name="settings_reviews_note">Weekly and monthly reviews come with the cloud backend (M6). Their settings will appear here.</string>
+
+    <string name="settings_activity">Blocked, hidden and blurred</string>
+    <string name="settings_activity_help">Last 30 days, newest first. Kept on this phone only.</string>
+    <string name="settings_activity_empty">Nothing yet.</string>
+    <string name="act_blocked">Blocked by “%1$s”</string>
+    <string name="act_paused">Playback paused by “%1$s”</string>
+    <string name="act_hidden">Hidden from stats</string>
+    <string name="act_unhidden">Shown in stats again</string>
+    <string name="act_blurred">Name blurred</string>
+    <string name="act_unblurred">Name shown again</string>
+    <string name="show_all_n">Show all (%1$d)</string>
+    <string name="show_less">Show less</string>
+
+    <string name="settings_categories">App categories</string>
+    <string name="settings_categories_help">Every app on this phone, including apps you install later. Tap a category to change it. Stats use the same setting: a change here shows there right away, and the other way round. Your choice always wins.</string>
+    <string name="settings_categories_count">%1$d apps</string>
+    <string name="src_default">Default</string>
+    <string name="src_auto">Set automatically</string>
+    <string name="src_manual">Changed by you</string>
+    <string name="cat_reset">Back to automatic (%1$s)</string>
+    <string name="no_match">No app matches.</string>
+
+    <string name="settings_targets">Screen-time targets</string>
+    <string name="settings_targets_help">Targets only track your use and never block anything. To block an app, use a rule.</string>
+    <string name="targets_empty">No targets yet.</string>
+    <string name="target_add">Add target</string>
+    <string name="target_new">New target</string>
+    <string name="target_period">Period</string>
+    <string name="target_period_day">Daily</string>
+    <string name="target_period_week">Weekly</string>
+    <string name="target_period_month">Monthly</string>
+    <string name="target_counts">What it counts</string>
+    <string name="target_scope_all">All apps</string>
+    <string name="target_scope_distracting">Distracting only</string>
+    <string name="target_scope_app">One app</string>
+    <string name="target_choose_app">Choose an app</string>
+    <string name="target_amount">Target</string>
+    <string name="unit_h">h</string>
+    <string name="unit_min">min</string>
+    <string name="target_delete">Delete target</string>
+
+    <string name="settings_auth_help">Permissions FocusGuard needs to block apps and count your time.</string>
+    <string name="settings_auth_ok">All %1$d permissions are OK</string>
+    <string name="settings_auth_missing">%1$d of %2$d missing</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="notif_limit_warn">“1 minute left” warning</string>
+    <string name="notif_limit_warn_help">Before a daily limit or a session ends.</string>
+    <string name="notif_pause_msg">Message when playback is paused</string>
+    <string name="notif_pause_msg_help">When a blocked app was playing in the background.</string>
+    <string name="notif_system">Android notification settings</string>
+    <string name="notif_system_help">Keep the “FocusGuard is on” notification allowed, or OxygenOS may stop blocking.</string>
+
+    <!-- Stats: average, comparisons, targets -->
+    <string name="stats_daily_average">Daily average</string>
+    <string name="stats_avg_days">over %1$d days so far</string>
+    <string name="cmp_today">vs yesterday until %1$s</string>
+    <string name="cmp_week">vs last Monday to %1$s, same time</string>
+    <string name="cmp_month">vs the 1st to the %1$s of last month, same time</string>
+    <string name="cmp_month_full">vs all of last month</string>
+    <string name="cmp_none">Nothing to compare with yet.</string>
+    <string name="stats_targets">Targets</string>
+    <string name="stats_targets_help">Tracking only, nothing is blocked. Change targets in Settings.</string>
+    <string name="target_line">%1$s / %2$s target</string>
+    <string name="target_line_avg">%1$s a day / %2$s a day target</string>
+    <string name="target_from_week">weekly target %1$s ÷ 7</string>
+    <string name="target_from_month">monthly target %1$s ÷ %2$d days</string>
+    <string name="target_daily">daily target</string>
 </resources>

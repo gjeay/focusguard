@@ -4,6 +4,16 @@ import app.focusguard.web.Domains
 
 enum class Category { DISTRACTING, NEUTRAL, PRODUCTIVE }
 
+/** Where an item's category comes from. */
+enum class CategorySource {
+    /** Nothing known about it: neutral. */
+    DEFAULT,
+    /** Set automatically from FocusGuard's built-in list (M6: AI classification). */
+    AUTO,
+    /** Changed by hand: always wins. */
+    MANUAL,
+}
+
 /**
  * Category of an app ("app:<package>") or website ("web:<domain>").
  * The user's choice always wins; then a small built-in list; everything else is neutral.
@@ -23,6 +33,21 @@ object Categories {
         }
         return DEFAULT_APPS[key.removePrefix(APP)] ?: Category.NEUTRAL
     }
+
+    fun sourceOf(key: String, overrides: Map<String, Category>): CategorySource {
+        if (key in overrides) return CategorySource.MANUAL
+        if (key.startsWith(WEB)) {
+            for (domain in Domains.parents(key.removePrefix(WEB))) {
+                if (WEB + domain in overrides) return CategorySource.MANUAL
+                if (domain in DEFAULT_SITES) return CategorySource.AUTO
+            }
+            return CategorySource.DEFAULT
+        }
+        return if (key.removePrefix(APP) in DEFAULT_APPS) CategorySource.AUTO else CategorySource.DEFAULT
+    }
+
+    /** Category the item gets when the user's own choice is removed. */
+    fun automatic(key: String): Category = of(key, emptyMap())
 
     private const val APP = "app:"
     private const val WEB = "web:"
