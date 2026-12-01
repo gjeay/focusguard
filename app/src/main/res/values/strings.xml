@@ -196,7 +196,7 @@
     <string name="settings_open">Settings</string>
     <string name="settings_rules">Rules settings</string>
     <string name="settings_rules_help">How rules and blocking work.</string>
-    <string name="settings_background_apps_help">Which apps count audio and mini player use while not on screen. Daily limits in rules count it too, and a blocked app's player is paused.</string>
+    <string name="settings_background_apps_help">Which apps count audio and mini player use while not on screen. Daily limits in rules count it too, and a blocked app’s player is paused.</string>
     <string name="settings_stats">Stats settings</string>
     <string name="settings_stats_help">Analytics, targets, categories and what was blocked, hidden or blurred.</string>
     <string name="settings_global">Global settings</string>
