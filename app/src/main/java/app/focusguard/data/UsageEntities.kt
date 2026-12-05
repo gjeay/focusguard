@@ -37,6 +37,9 @@ interface UsageDao {
     @Query("SELECT * FROM usage_slots WHERE kind IN ('app', 'web', 'bg') AND day >= :from AND day <= :to")
     fun observeItems(from: String, to: String): Flow<List<UsageSlotEntity>>
 
+    @Query("SELECT MIN(day) FROM usage_slots WHERE kind IN ('app', 'web', 'bg')")
+    fun observeFirstDay(): Flow<String?>
+
     /** Removes the history of one app or website (rule budgets, kinds rule/rulebg, are kept). */
     @Query("DELETE FROM usage_slots WHERE kind IN (:kinds) AND item = :item")
     suspend fun deleteItem(kinds: List<String>, item: String)

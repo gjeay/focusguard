@@ -37,7 +37,11 @@ object Comparisons {
     fun elapsedDays(period: Period, today: LocalDate): Int =
         (ChronoUnit.DAYS.between(periodStart(period, today), today) + 1).toInt()
 
-    fun compare(rows: List<UsageRow>, period: Period, now: LocalDateTime): Change {
+    /**
+     * [complete]: a past period (browsed with the arrows) is over, so it is compared in full with
+     * the whole period before it. [now] is then any time on its last day.
+     */
+    fun compare(rows: List<UsageRow>, period: Period, now: LocalDateTime, complete: Boolean = false): Change {
         val today = now.toLocalDate()
         val start = periodStart(period, today)
         val current = rows.filter { it.date in start..today }.sumOf { it.seconds }
@@ -47,6 +51,7 @@ object Comparisons {
             Period.WEEK -> start.minusWeeks(1)
             Period.MONTH -> start.minusMonths(1)
         }
+        if (complete) return Change(current, rows.filter { it.date >= previousStart && it.date < start }.sumOf { it.seconds })
         // The day of the previous period that matches today, cut at the current time.
         val cutDay = when (period) {
             Period.TODAY -> previousStart
@@ -80,4 +85,29 @@ object Comparisons {
     /** Average screen time per day of the period so far. */
     fun dailyAverage(totalSeconds: Long, period: Period, today: LocalDate): Long =
         totalSeconds / elapsedDays(period, today).coerceAtLeast(1)
+}
+
+/** The arrows above the chart: which day, week or month is shown. */
+object PeriodNav {
+
+    /**
+     * First and last day of the period [offset] steps away from the one that holds [today]
+     * (0 = current, -1 = the one before, ...). Weeks run Monday to Sunday.
+     */
+    fun range(period: Period, today: LocalDate, offset: Int): Pair<LocalDate, LocalDate> = when (period) {
+        Period.TODAY -> today.plusDays(offset.toLong()).let { it to it }
+        Period.WEEK -> Comparisons.periodStart(Period.WEEK, today).plusWeeks(offset.toLong()).let { it to it.plusDays(6) }
+        Period.MONTH -> today.withDayOfMonth(1).plusMonths(offset.toLong()).let { it to it.plusMonths(1).minusDays(1) }
+    }
+
+    /**
+     * The day the figures are counted "up to": today for the current period, the last day for a
+     * past one (so averages, targets and comparisons use the whole period).
+     */
+    fun anchor(period: Period, today: LocalDate, offset: Int): LocalDate =
+        if (offset >= 0) today else range(period, today, offset).second
+
+    /** Going further back is useful only while that period ends on or after the first day counted. */
+    fun canGoBack(period: Period, today: LocalDate, offset: Int, firstDay: LocalDate?): Boolean =
+        firstDay != null && range(period, today, offset - 1).second >= firstDay
 }

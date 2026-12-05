@@ -104,6 +104,7 @@ Settings + Stats v2 built 2026-12-01 (Room v7: tables `targets`, `activity_log`)
 - Activity log (30 days): block screen starts (app, or website host, never the address-bar text), background players paused, hide/unhide, blur/unblur. Blurred names stay blurred in the log.
 - Notification switches: "1 minute left" warning and "playback paused" message (service reads `AppSettings`).
 - Weekly/monthly review settings wait for M6 (a note says so in Settings).
+Stats navigation built 2026-12-05: chips Day / Week / Month, then arrows to browse past periods (`stats/Comparisons.kt` → `PeriodNav`, tested). Left = one period back (disabled before the first day counted), right = one step newer, "Back to now" when 2+ back. The whole page follows the period shown (totals, comparison, average, targets, chart, list, hidden items); a past period is compared in full with the one before it. The item trend card (tap an app) stays relative to today.
 
 ## Conventions
 - Kotlin, MVVM, Hilt for dependency injection, Room, Coroutines/Flow.

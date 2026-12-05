@@ -62,6 +62,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.focusguard.R
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
 import app.focusguard.apps.AppInfo
 import app.focusguard.ui.formatChange
@@ -104,14 +106,15 @@ fun StatsScreen(
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
-                    Period.TODAY to R.string.stats_today,
+                    Period.TODAY to R.string.stats_day,
                     Period.WEEK to R.string.stats_week,
                     Period.MONTH to R.string.stats_month,
                 ).forEach { (p, label) ->
-                    FilterChip(selected = period == p, onClick = { vm.period.value = p }, label = { Text(stringResource(label)) })
+                    FilterChip(selected = period == p, onClick = { vm.setPeriod(p) }, label = { Text(stringResource(label)) })
                 }
             }
         }
+        ui?.let { item { PeriodNavigator(it, vm) } }
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = filter == null, onClick = { vm.filter.value = null }, label = { Text(stringResource(R.string.cat_all)) })
@@ -332,7 +335,7 @@ private fun TotalCard(ui: StatsUi, showSplit: Boolean) {
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        stringResource(R.string.stats_avg_days, ui.elapsedDays),
+                        stringResource(if (ui.offset < 0) R.string.stats_avg_days_full else R.string.stats_avg_days, ui.elapsedDays),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -382,7 +385,15 @@ private fun ChangeLine(ui: StatsUi) {
         return
     }
     val today = LocalDate.now()
-    val label = when (ui.period) {
+    val label = if (ui.offset < 0) {
+        stringResource(
+            when (ui.period) {
+                Period.TODAY -> R.string.cmp_past_day
+                Period.WEEK -> R.string.cmp_past_week
+                Period.MONTH -> R.string.cmp_past_month
+            },
+        )
+    } else when (ui.period) {
         Period.TODAY -> stringResource(R.string.cmp_today, formatTime(LocalTime.now()))
         Period.WEEK -> stringResource(R.string.cmp_week, today.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH))
         Period.MONTH ->
@@ -396,6 +407,75 @@ private fun ChangeLine(ui: StatsUi) {
             color = changeColor(change.diff) ?: MaterialTheme.colorScheme.onSurface,
         )
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * "‹  Yesterday · Friday, Dec 4  ›": left = one day/week/month back, right = one step newer.
+ * Everything below (totals, targets, chart, list) shows the period chosen here.
+ */
+@Composable
+private fun PeriodNavigator(ui: StatsUi, vm: StatsViewModel) {
+    val (title, dates) = periodLabel(ui)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = { vm.older() }, enabled = ui.canGoBack) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.stats_older))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Text(
+                    dates,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            IconButton(onClick = { vm.newer() }, enabled = ui.offset < 0) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.stats_newer))
+            }
+        }
+        if (ui.offset < -1) {
+            TextButton(onClick = { vm.latest() }) { Text(stringResource(R.string.stats_latest)) }
+        }
+    }
+}
+
+/** Title ("Today", "Last week", "October") and the dates it covers. */
+@Composable
+private fun periodLabel(ui: StatsUi): Pair<String, String> {
+    val thisYear = LocalDate.now().year
+    fun day(d: LocalDate, withYear: Boolean = d.year != thisYear): String =
+        "${d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${d.dayOfMonth}" + if (withYear) ", ${d.year}" else ""
+    fun monthYear(d: LocalDate) = "${d.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} ${d.year}"
+    return when (ui.period) {
+        Period.TODAY -> {
+            val title = when (ui.offset) {
+                0 -> stringResource(R.string.stats_today)
+                -1 -> stringResource(R.string.stats_yesterday)
+                else -> ui.from.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+            }
+            val dates = "${ui.from.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}, ${day(ui.from)}"
+            title to dates
+        }
+        Period.WEEK -> {
+            val title = when (ui.offset) {
+                0 -> stringResource(R.string.stats_this_week)
+                -1 -> stringResource(R.string.stats_last_week)
+                else -> stringResource(R.string.stats_week_of, day(ui.from, withYear = false))
+            }
+            val end = if (ui.to.month == ui.from.month) "${ui.to.dayOfMonth}" else day(ui.to, withYear = false)
+            val year = if (ui.to.year != thisYear || ui.from.year != ui.to.year) ", ${ui.to.year}" else ""
+            title to "${day(ui.from, withYear = ui.from.year != ui.to.year)} – $end$year"
+        }
+        Period.MONTH -> {
+            val title = when (ui.offset) {
+                0 -> stringResource(R.string.stats_this_month)
+                -1 -> stringResource(R.string.stats_last_month)
+                else -> ui.from.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+            }
+            title to monthYear(ui.from)
+        }
     }
 }
 
@@ -416,7 +496,7 @@ private fun TargetsCard(ui: StatsUi, blurred: Set<String>, vm: StatsViewModel) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.stats_targets), style = MaterialTheme.typography.titleMedium)
-            ui.targets.forEach { TargetRow(it, ui.period, blurred, vm) }
+            ui.targets.forEach { TargetRow(it, ui.period, ui.to.lengthOfMonth(), blurred, vm) }
             Text(
                 stringResource(R.string.stats_targets_help),
                 style = MaterialTheme.typography.bodySmall,
@@ -428,7 +508,7 @@ private fun TargetsCard(ui: StatsUi, blurred: Set<String>, vm: StatsViewModel) {
 
 /** "YouTube: 1 h 20 min / 30 min target, +50 min (+167%)" with a progress bar. */
 @Composable
-private fun TargetRow(p: TargetProgress, view: Period, blurred: Set<String>, vm: StatsViewModel) {
+private fun TargetRow(p: TargetProgress, view: Period, daysInMonth: Int, blurred: Set<String>, vm: StatsViewModel) {
     val t = p.target
     val key = t.key
     val isBlurred = key != null && key in blurred
@@ -447,7 +527,7 @@ private fun TargetRow(p: TargetProgress, view: Period, blurred: Set<String>, vm:
         TargetPeriod.DAY -> if (view == Period.TODAY) null else stringResource(R.string.target_daily)
         TargetPeriod.WEEK -> stringResource(R.string.target_from_week, formatHours(t.minutes * 60L))
         TargetPeriod.MONTH ->
-            stringResource(R.string.target_from_month, formatHours(t.minutes * 60L), LocalDate.now().lengthOfMonth())
+            stringResource(R.string.target_from_month, formatHours(t.minutes * 60L), daysInMonth)
     }
     val color = if (p.over) MORE else LESS
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

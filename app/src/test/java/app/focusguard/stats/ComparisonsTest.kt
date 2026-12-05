@@ -128,4 +128,39 @@ class ComparisonsTest {
         assertEquals(listOf(3L), day.map { it.target.id })
         assertEquals(0L, day[0].usedSeconds)
     }
+
+    @Test
+    fun `past period is compared in full with the one before`() {
+        val rows = listOf(
+            row(LocalDate.of(2026, 10, 1), 10, 1000),
+            row(LocalDate.of(2026, 10, 31), 23, 1000), // last hour of October counts
+            row(LocalDate.of(2026, 9, 30), 23, 500),
+            row(LocalDate.of(2026, 11, 1), 10, 9999), // after: not counted
+        )
+        val c = Comparisons.compare(rows, Period.MONTH, LocalDateTime.of(2026, 10, 31, 23, 59, 59), complete = true)
+        assertEquals(2000L, c.current)
+        assertEquals(500L, c.previous)
+    }
+
+    @Test
+    fun `period navigation ranges`() {
+        val today = LocalDate.of(2026, 12, 5) // Saturday
+        assertEquals(LocalDate.of(2026, 12, 3) to LocalDate.of(2026, 12, 3), PeriodNav.range(Period.TODAY, today, -2))
+        assertEquals(LocalDate.of(2026, 11, 23) to LocalDate.of(2026, 11, 29), PeriodNav.range(Period.WEEK, today, -1))
+        assertEquals(LocalDate.of(2026, 2, 1) to LocalDate.of(2026, 2, 28), PeriodNav.range(Period.MONTH, today, -10))
+        assertEquals(today, PeriodNav.anchor(Period.MONTH, today, 0))
+        assertEquals(LocalDate.of(2026, 11, 30), PeriodNav.anchor(Period.MONTH, today, -1))
+        assertEquals(30, Comparisons.elapsedDays(Period.MONTH, PeriodNav.anchor(Period.MONTH, today, -1)))
+    }
+
+    @Test
+    fun `left arrow stops at the first day counted`() {
+        val today = LocalDate.of(2026, 12, 5)
+        val first = LocalDate.of(2026, 11, 30)
+        assertEquals(true, PeriodNav.canGoBack(Period.TODAY, today, -4, first)) // Dec 1 -> Nov 30
+        assertEquals(false, PeriodNav.canGoBack(Period.TODAY, today, -5, first)) // Nov 30 is the first
+        assertEquals(true, PeriodNav.canGoBack(Period.MONTH, today, 0, first)) // November has data
+        assertEquals(false, PeriodNav.canGoBack(Period.MONTH, today, -1, first))
+        assertEquals(false, PeriodNav.canGoBack(Period.WEEK, today, 0, null))
+    }
 }

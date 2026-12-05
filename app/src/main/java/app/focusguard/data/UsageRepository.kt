@@ -30,6 +30,10 @@ class UsageRepository @Inject constructor(
             }
         }
 
+    /** First day with app or website usage (null = nothing counted yet). Limits the Stats arrows. */
+    fun observeFirstDay(): Flow<LocalDate?> =
+        dao.observeFirstDay().map { day -> day?.let { runCatching { LocalDate.parse(it) }.getOrNull() } }
+
     /** The user's own categories, by item key. */
     fun observeCategories(): Flow<Map<String, Category>> =
         categoryDao.observeAll().map { list ->

@@ -10,20 +10,26 @@ import app.focusguard.data.StatsPrivacy
 import app.focusguard.data.TargetRepository
 import app.focusguard.data.UsageRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.temporal.TemporalAdjusters
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class StatsUi(
     val period: Period,
+    /** 0 = the current day/week/month, -1 = the one before, ... (arrows above the chart). */
+    val offset: Int,
+    /** An older period has data: the left arrow is enabled. */
+    val canGoBack: Boolean,
     val from: LocalDate,
     val to: LocalDate,
     /** Totals and chart: everything, one category, or the selected app only. */
@@ -66,6 +72,20 @@ class StatsViewModel @Inject constructor(
     fun setBackgroundCounted(packageName: String, counted: Boolean) = backgroundApps.set(packageName, counted)
 
     val period = MutableStateFlow(Period.TODAY)
+    /** 0 = current period, negative = that many periods back. */
+    val offset = MutableStateFlow(0)
+
+    /** Day / Week / Month: always opens on the current one. */
+    fun setPeriod(p: Period) {
+        period.value = p
+        offset.value = 0
+    }
+
+    fun older() { offset.value -= 1 }
+
+    fun newer() { if (offset.value < 0) offset.value += 1 }
+
+    fun latest() { offset.value = 0 }
     /** null = all categories. */
     val filter = MutableStateFlow<Category?>(null)
     /** An app or website tapped in the list: the whole dashboard shows only it. */
@@ -77,8 +97,12 @@ class StatsViewModel @Inject constructor(
 
     private val today = LocalDate.now()
 
-    /** Enough history for every view: this month, last month, the last 4 weeks. */
-    private val loadFrom = minOf(today.withDayOfMonth(1).minusMonths(1), today.minusDays(27))
+    /** Enough history for the item trends (this month, last month, the last 4 weeks)... */
+    private val baseLoadFrom = minOf(today.withDayOfMonth(1).minusMonths(1), today.minusDays(27))
+
+    private data class View(val period: Period, val offset: Int)
+
+    private val view = combine(period, offset) { p, o -> View(p, o) }
 
     /** Long press in the list: blur the name, hide from Stats, or delete the history. */
     val blurred: StateFlow<Set<String>> = privacy.blurred
@@ -96,31 +120,48 @@ class StatsViewModel @Inject constructor(
         viewModelScope.launch { usage.deleteItem(key) }
     }
 
-    private val rowsAndHidden = combine(usage.observeItems(loadFrom, today), privacy.hidden) { rows, hidden -> rows to hidden }
+    /** ...and for the period shown plus the one before it (comparison). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val historyRows = view
+        .map { v -> minOf(baseLoadFrom, PeriodNav.range(v.period, today, v.offset - 1).first) }
+        .distinctUntilChanged()
+        .flatMapLatest { from -> usage.observeItems(from, today) }
+
+    private val rowsAndHidden = combine(historyRows, privacy.hidden) { rows, hidden -> rows to hidden }
 
     private data class Inputs(
         val mine: Map<String, Category>,
         val targets: List<ScreenTarget>,
         val backgroundInTotals: Boolean,
+        val firstDay: LocalDate?,
     )
 
     /** Categories are read from the same table as Settings → App categories: a change on either side shows on both. */
-    private val inputs = combine(usage.observeCategories(), targetRepository.observeTargets(), settings.backgroundInTotals) { mine, targets, bg ->
-        Inputs(mine, targets, bg)
+    private val inputs = combine(
+        usage.observeCategories(),
+        targetRepository.observeTargets(),
+        settings.backgroundInTotals,
+        usage.observeFirstDay(),
+    ) { mine, targets, bg, first ->
+        Inputs(mine, targets, bg, first)
     }
 
     val stats: StateFlow<StatsUi?> = combine(
         rowsAndHidden,
         inputs,
-        period,
+        view,
         filter,
         selected,
-    ) { (allRows, hidden), input, p, cat, key ->
-        // Stays on the day the screen was opened, like the period ranges.
-        val now = LocalDateTime.now().let { if (it.toLocalDate() == today) it else today.atTime(23, 59, 59) }
+    ) { (allRows, hidden), input, v, cat, key ->
+        val p = v.period
+        val past = v.offset < 0
+        // Current period: stays on the day the screen was opened. Past period: counted in full.
+        val anchor = PeriodNav.anchor(p, today, v.offset)
+        val now = if (past) anchor.atTime(23, 59, 59)
+        else LocalDateTime.now().let { if (it.toLocalDate() == today) it else today.atTime(23, 59, 59) }
         val counted = allRows.filter { it.key !in excluded }
         val rows = counted.filter { it.key !in hidden }
-        val (from, to) = range(p)
+        val (from, to) = PeriodNav.range(p, today, v.offset)
         val hiddenItems = counted.filter { it.key in hidden && it.date in from..to }.map { it.key }.distinct().sorted()
         val categoryOf = { k: String -> Categories.of(k, input.mine) }
         val inCategory = if (cat == null) rows else rows.filter { categoryOf(it.key) == cat }
@@ -131,6 +172,8 @@ class StatsViewModel @Inject constructor(
         val summary = StatsCalculator.compute(shown, from, to, categoryOf, backgroundInTotals = bg)
         StatsUi(
             period = p,
+            offset = v.offset,
+            canGoBack = PeriodNav.canGoBack(p, today, v.offset, input.firstDay),
             from = from,
             to = to,
             summary = summary,
@@ -139,19 +182,13 @@ class StatsViewModel @Inject constructor(
             selectedKey = key,
             trend = key?.let { k -> Trends.of(totalled(rows.filter { it.key == k }), today, rows.minOfOrNull { it.date }) },
             hiddenItems = hiddenItems,
-            change = Comparisons.compare(totalled(shown), p, now),
-            dailyAverageSeconds = if (p == Period.TODAY) null else Comparisons.dailyAverage(summary.totalSeconds, p, today),
-            elapsedDays = Comparisons.elapsedDays(p, today),
-            targets = TargetsCalc.evaluate(input.targets, totalled(rows), p, today, categoryOf),
+            change = Comparisons.compare(totalled(shown), p, now, complete = past),
+            dailyAverageSeconds = if (p == Period.TODAY) null else Comparisons.dailyAverage(summary.totalSeconds, p, anchor),
+            elapsedDays = Comparisons.elapsedDays(p, anchor),
+            targets = TargetsCalc.evaluate(input.targets, totalled(rows), p, anchor, categoryOf),
             backgroundInTotals = bg,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    private fun range(p: Period): Pair<LocalDate, LocalDate> = when (p) {
-        Period.TODAY -> today to today
-        Period.WEEK -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).let { it to it.plusDays(6) }
-        Period.MONTH -> today.withDayOfMonth(1).let { it to it.plusMonths(1).minusDays(1) }
-    }
 
     fun select(key: String?) {
         selected.value = if (selected.value == key) null else key
